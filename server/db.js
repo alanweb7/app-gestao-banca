@@ -1,21 +1,14 @@
 /**
- * Camada de acesso ao banco SQLite local.
- * Arquivo: data/masaniello.db (criado automaticamente na primeira execução).
+ * Camada de acesso a dados (SQL idêntico para SQLite local e Turso/libSQL na nuvem).
+ *
+ * Tabelas:
+ *   settings   — linha única de parâmetros da sessão
+ *   operations — histórico de operações (WIN/LOSS)
+ *   app_meta   — metadados (criação do banco)
  */
-const fs = require('fs');
-const path = require('path');
-const Database = require('better-sqlite3');
+const { getDriver } = require('./driver');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'masaniello.db');
-
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-
-const db = new Database(DB_PATH);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-
-db.exec(`
+const DDL = `
 CREATE TABLE IF NOT EXISTS settings (
     id                      INTEGER PRIMARY KEY CHECK (id = 1),
     initial_bank            REAL NOT NULL,
@@ -48,7 +41,7 @@ CREATE TABLE IF NOT EXISTS app_meta (
 );
 
 CREATE INDEX IF NOT EXISTS idx_operations_cycle ON operations(cycle);
-`);
+`;
 
 const DEFAULT_SETTINGS = {
     initialBank: 255.0,
@@ -61,30 +54,46 @@ const DEFAULT_SETTINGS = {
     manualStakeOverride: null
 };
 
-/** Garante a linha única de configurações (id = 1). */
-(function ensureSettings() {
-    const row = db.prepare('SELECT id FROM settings WHERE id = 1').get();
-    if (!row) {
-        db.prepare(`
-            INSERT INTO settings (id, initial_bank, target_bank, default_payout, cycle_capital,
-                                  projection_mode, current_cycle_number, cycle_locked, manual_stake_override)
-            VALUES (1, @initialBank, @targetBank, @defaultPayout, @cycleCapital,
-                    @projectionMode, @currentCycleNumber, @cycleLocked, @manualStakeOverride)
-        `).run(DEFAULT_SETTINGS);
-    }
+let readyPromise = null;
 
-    const created = db.prepare("SELECT value FROM app_meta WHERE key = 'created_at'").get();
-    if (!created) {
-        db.prepare("INSERT INTO app_meta (key, value) VALUES ('created_at', datetime('now'))").run();
+/** Inicializa o driver, aplica o schema e semeia os registros padrão (uma única vez). */
+function init() {
+    if (!readyPromise) {
+        readyPromise = (async () => {
+            const driver = await getDriver();
+            await driver.exec(DDL);
+            await driver.run(
+                `INSERT OR IGNORE INTO settings (id, initial_bank, target_bank, default_payout, cycle_capital,
+                                                 projection_mode, current_cycle_number, cycle_locked, manual_stake_override)
+                 VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    DEFAULT_SETTINGS.initialBank,
+                    DEFAULT_SETTINGS.targetBank,
+                    DEFAULT_SETTINGS.defaultPayout,
+                    DEFAULT_SETTINGS.cycleCapital,
+                    DEFAULT_SETTINGS.projectionMode,
+                    DEFAULT_SETTINGS.currentCycleNumber,
+                    DEFAULT_SETTINGS.cycleLocked,
+                    DEFAULT_SETTINGS.manualStakeOverride
+                ]
+            );
+            await driver.run(
+                "INSERT OR IGNORE INTO app_meta (key, value) VALUES ('created_at', datetime('now'))"
+            );
+            return driver;
+        })();
     }
-})();
+    return readyPromise;
+}
 
 // ---------------------------------------------------------------------------
 // Leitura
 // ---------------------------------------------------------------------------
 
-function getSettings() {
-    const row = db.prepare('SELECT * FROM settings WHERE id = 1').get();
+async function getSettings() {
+    const driver = await init();
+    const rows = await driver.all('SELECT * FROM settings WHERE id = 1');
+    const row = rows[0];
     if (!row) return { ...DEFAULT_SETTINGS };
 
     return {
@@ -99,8 +108,10 @@ function getSettings() {
     };
 }
 
-function listOperations() {
-    return db.prepare('SELECT * FROM operations ORDER BY id ASC').all().map(row => ({
+async function listOperations() {
+    const driver = await init();
+    const rows = await driver.all('SELECT * FROM operations ORDER BY id ASC');
+    return rows.map(row => ({
         id: row.id,
         cycle: row.cycle,
         time: row.time,
@@ -112,32 +123,36 @@ function listOperations() {
     }));
 }
 
-function getStats() {
-    const agg = db.prepare(`
+async function getStats() {
+    const driver = await init();
+    const rows = await driver.all(`
         SELECT COUNT(*) AS total,
                COALESCE(SUM(CASE WHEN result = 'WIN' THEN 1 ELSE 0 END), 0) AS wins,
                COALESCE(SUM(CASE WHEN result = 'LOSS' THEN 1 ELSE 0 END), 0) AS losses,
                COALESCE(SUM(pnl), 0) AS net,
                COALESCE(MAX(id), 0) AS last_id
         FROM operations
-    `).get();
+    `);
+    const agg = rows[0] || {};
 
     return {
-        total: agg.total,
-        wins: agg.wins,
-        losses: agg.losses,
-        netPnL: Math.round(agg.net * 100) / 100,
-        lastId: agg.last_id
+        total: agg.total || 0,
+        wins: agg.wins || 0,
+        losses: agg.losses || 0,
+        netPnL: Math.round((Number(agg.net) || 0) * 100) / 100,
+        lastId: agg.last_id || 0
     };
 }
 
-function getInfo() {
-    const created = db.prepare("SELECT value FROM app_meta WHERE key = 'created_at'").get();
+async function getInfo() {
+    const driver = await init();
+    const created = await driver.all("SELECT value FROM app_meta WHERE key = 'created_at'");
+
     return {
-        engine: 'SQLite (better-sqlite3)',
-        file: DB_PATH,
-        createdAt: created ? created.value : null,
-        stats: getStats()
+        engine: driver.kind === 'libsql' ? 'libSQL/Turso (SQLite na nuvem)' : 'SQLite local (better-sqlite3)',
+        target: driver.describe(),
+        createdAt: created[0] ? created[0].value : null,
+        stats: await getStats()
     };
 }
 
@@ -145,11 +160,10 @@ function getInfo() {
 // Escrita
 // ---------------------------------------------------------------------------
 
-const upsertSettingsStmt = db.prepare(`
+const SETTINGS_UPSERT_SQL = `
     INSERT INTO settings (id, initial_bank, target_bank, default_payout, cycle_capital,
                           projection_mode, current_cycle_number, cycle_locked, manual_stake_override, updated_at)
-    VALUES (1, @initialBank, @targetBank, @defaultPayout, @cycleCapital,
-            @projectionMode, @currentCycleNumber, @cycleLocked, @manualStakeOverride, datetime('now'))
+    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET
         initial_bank = excluded.initial_bank,
         target_bank = excluded.target_bank,
@@ -160,11 +174,11 @@ const upsertSettingsStmt = db.prepare(`
         cycle_locked = excluded.cycle_locked,
         manual_stake_override = excluded.manual_stake_override,
         updated_at = datetime('now')
-`);
+`;
 
-const upsertOperationStmt = db.prepare(`
+const OPERATION_UPSERT_SQL = `
     INSERT INTO operations (id, cycle, time, stake, payout, result, pnl, resulting_bank, created_at)
-    VALUES (@id, @cycle, @time, @stake, @payout, @result, @pnl, @resultingBank, datetime('now'))
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET
         cycle = excluded.cycle,
         time = excluded.time,
@@ -173,68 +187,70 @@ const upsertOperationStmt = db.prepare(`
         result = excluded.result,
         pnl = excluded.pnl,
         resulting_bank = excluded.resulting_bank
-`);
-
-const deleteAllOpsStmt = db.prepare('DELETE FROM operations');
-
-// Monta (e memoriza) o statement de remoção dos ids que deixaram de existir no cliente.
-// (Um statement por quantidade de parâmetros, para não re-preparar a cada gravação.)
-const deleteMissingCache = new Map();
-function deleteMissingOperations(ids) {
-    const key = ids.length;
-    let stmt = deleteMissingCache.get(key);
-    if (!stmt) {
-        stmt = db.prepare(`DELETE FROM operations WHERE id NOT IN (${ids.map(() => '?').join(',')})`);
-        deleteMissingCache.set(key, stmt);
-    }
-    stmt.run(...ids);
-}
+`;
 
 /**
  * Sincroniza o estado completo vindo do frontend de forma atômica:
  * configurações são gravadas e o histórico é espelhado (upsert + remoção do que não existe mais).
  */
-function syncState(settings, history) {
-    const ops = Array.isArray(history) ? history : [];
+async function syncState(settings, history) {
+    const driver = await init();
+    const ops = dedupeOperations(history);
 
-    const tx = db.transaction(() => {
-        upsertSettingsStmt.run(normalizeSettings(settings));
+    const statements = [];
 
-        const ids = [];
-        const seen = new Set();
-        for (const raw of ops) {
-            const op = normalizeOperation(raw);
-            if (!op) continue;
-            if (seen.has(op.id)) continue; // ignora ids duplicados
-            seen.add(op.id);
-            ids.push(op.id);
-            upsertOperationStmt.run(op);
-        }
+    // Só grava parâmetros quando o cliente os envia (evita resetar com payloads incompletos)
+    if (settings && typeof settings === 'object') {
+        const s = normalizeSettings(settings);
+        statements.push({
+            sql: SETTINGS_UPSERT_SQL,
+            args: [
+                s.initialBank, s.targetBank, s.defaultPayout, s.cycleCapital,
+                s.projectionMode, s.currentCycleNumber, s.cycleLocked, s.manualStakeOverride
+            ]
+        });
+    }
 
-        if (ids.length > 0) {
-            deleteMissingOperations(ids);
-        } else {
-            deleteAllOpsStmt.run();
-        }
-    });
+    for (const op of ops) {
+        statements.push({
+            sql: OPERATION_UPSERT_SQL,
+            args: [op.id, op.cycle, op.time, op.stake, op.payout, op.result, op.pnl, op.resultingBank]
+        });
+    }
 
-    tx();
+    if (ops.length > 0) {
+        statements.push({
+            sql: `DELETE FROM operations WHERE id NOT IN (${ops.map(() => '?').join(',')})`,
+            args: ops.map(op => op.id)
+        });
+    } else {
+        statements.push({ sql: 'DELETE FROM operations', args: [] });
+    }
+
+    await driver.batch(statements);
     return getStats();
 }
 
-function clearOperations() {
-    const tx = db.transaction(() => {
-        deleteAllOpsStmt.run();
-        // Reinicia o ciclo ativo mantendo os parâmetros da banca
-        db.prepare(`
-            UPDATE settings
-               SET current_cycle_number = 1, cycle_locked = 0, manual_stake_override = NULL, updated_at = datetime('now')
-             WHERE id = 1
-        `).run();
-    });
-    tx();
+async function clearOperations() {
+    const driver = await init();
+
+    await driver.batch([
+        { sql: 'DELETE FROM operations', args: [] },
+        {
+            sql: `UPDATE settings
+                      SET current_cycle_number = 1, cycle_locked = 0, manual_stake_override = NULL,
+                          updated_at = datetime('now')
+                    WHERE id = 1`,
+            args: []
+        }
+    ]);
+
     return getStats();
 }
+
+// ---------------------------------------------------------------------------
+// Normalização
+// ---------------------------------------------------------------------------
 
 function normalizeSettings(s = {}) {
     const num = (v, fallback) => {
@@ -285,13 +301,27 @@ function normalizeOperation(raw) {
     };
 }
 
+function dedupeOperations(history) {
+    const list = Array.isArray(history) ? history : [];
+    const seen = new Set();
+    const ops = [];
+
+    for (const raw of list) {
+        const op = normalizeOperation(raw);
+        if (!op || seen.has(op.id)) continue; // ignora ids duplicados
+        seen.add(op.id);
+        ops.push(op);
+    }
+    return ops;
+}
+
 module.exports = {
-    db,
-    DB_PATH,
+    init,
     getSettings,
     listOperations,
     getStats,
     getInfo,
     syncState,
-    clearOperations
+    clearOperations,
+    DEFAULT_SETTINGS
 };
