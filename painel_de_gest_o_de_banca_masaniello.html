@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestão de Banca Masaniello | Terminal Day Trading</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js para Gráfico de Evolução -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            900: '#0f172a',
+                            950: '#090e1a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Notificações / Toasts Flutuantes -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-3 max-w-md w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Modal de Confirmação Customizado (Sem alert/confirm nativo) -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div class="flex items-center gap-3 text-amber-400 mb-3">
+                <div class="p-2.5 bg-amber-500/10 rounded-xl border border-amber-500/20">
+                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                </div>
+                <h3 id="modal-title" class="text-lg font-bold text-slate-100">Confirmar Ação</h3>
+            </div>
+            <p id="modal-message" class="text-sm text-slate-300 leading-relaxed mb-6">
+                Tem certeza que deseja resetar toda a sessão? Todos os registros e histórico serão apagados.
+            </p>
+            <div class="flex items-center justify-end gap-3">
+                <button id="modal-cancel" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition-colors">
+                    Cancelar
+                </button>
+                <button id="modal-confirm" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold shadow-lg shadow-rose-600/20 transition-colors">
+                    Sim, Resetar Sessão
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Configurações dos Parâmetros -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-4 mb-5">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 bg-indigo-500/10 rounded-xl border border-indigo-500/20 text-indigo-400">
+                        <i data-lucide="sliders" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-100">Parâmetros da Gestão Masaniello</h3>
+                        <p class="text-xs text-slate-400">Configure banca base, meta e capital do ciclo (2 de 5)</p>
+                    </div>
+                </div>
+                <button id="close-settings" class="p-2 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="settings-form" class="space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Banca Inicial (R$)</label>
+                        <input type="number" step="0.01" min="1" id="cfg-initial-bank" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Meta da Banca (R$)</label>
+                        <input type="number" step="0.01" min="1" id="cfg-target-bank" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Capital do Ciclo (R$)</label>
+                        <input type="number" step="0.01" min="1" id="cfg-cycle-capital" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Payout Padrão (%)</label>
+                        <input type="number" step="0.1" min="1" max="100" id="cfg-default-payout" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-400 space-y-1">
+                    <p class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i data-lucide="info" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        Plano de Escalonamento Sugerido até a Meta:
+                    </p>
+                    <p>• Fase 1 (R$ 255 a R$ 319): Ciclo de <span class="text-slate-200 font-mono">R$ 25,00</span> (Entrada base ~R$ 7,25)</p>
+                    <p>• Fase 2 (R$ 320 a R$ 409): Ciclo de <span class="text-slate-200 font-mono">R$ 32,00</span> (Entrada base ~R$ 9,28)</p>
+                    <p>• Fase 3 (Acima de R$ 410): Ciclo de <span class="text-slate-200 font-mono">R$ 40,00</span> (Entrada base ~R$ 11,60)</p>
+                </div>
+
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" id="cancel-settings" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium transition-colors">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-lg shadow-emerald-600/20 transition-colors">
+                        Aplicar Parâmetros
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Cabeçalho Principal -->
+    <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                    <i data-lucide="candlestick-chart" class="w-5 h-5 text-slate-950 stroke-[2.5]"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-100">Gestão Masaniello Pro</h1>
+                        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            Ciclo 2 de 5
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400">Alavancagem Controlada &amp; Trava em 3 Perdas</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button id="btn-open-settings" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium transition-all">
+                    <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
+                    <span class="hidden md:inline">Parâmetros</span>
+                </button>
+                <button id="btn-undo" disabled class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium transition-all" title="Desfazer última operação">
+                    <i data-lucide="undo-2" class="w-4 h-4 text-amber-400"></i>
+                    <span class="hidden sm:inline">Desfazer</span>
+                </button>
+                <button id="btn-reset" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs sm:text-sm font-medium transition-all" title="Resetar sessão">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Resetar</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Banner Dinâmico de Alerta / Escalonamento / Trava de Segurança -->
+        <div id="status-banner" class="hidden rounded-2xl p-4 border transition-all"></div>
+
+        <!-- 1. Painel Superior de Métricas (KPIs) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- KPI 1: Banca Atual -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Banca Atual</span>
+                    <div class="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+                        <i data-lucide="wallet" class="w-4 h-4"></i>
+                    </div>
+                </div>
+                <div id="kpi-current-bank" class="text-2xl sm:text-3xl font-extrabold font-mono text-white tracking-tight">
+                    R$ 255,00
+                </div>
+                <div class="mt-2.5 flex items-center gap-2 text-xs">
+                    <span id="kpi-bank-diff-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold bg-slate-800 text-slate-300">
+                        0,00%
+                    </span>
+                    <span id="kpi-bank-diff-val" class="text-slate-400 font-mono">
+                        R$ 0,00 desde o início
+                    </span>
+                </div>
+            </div>
+
+            <!-- KPI 2: Progresso até a Meta -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Progresso até a Meta</span>
+                    <span id="kpi-goal-target" class="text-xs font-mono font-semibold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">
+                        Meta: R$ 500,00
+                    </span>
+                </div>
+                <div class="flex items-baseline justify-between">
+                    <span id="kpi-goal-percent" class="text-2xl font-extrabold font-mono text-slate-100">0,0%</span>
+                    <span id="kpi-goal-remaining" class="text-xs font-mono text-slate-400">Faltam R$ 245,00</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden mt-3 border border-slate-800">
+                    <div id="kpi-goal-bar" class="h-full bg-gradient-to-r from-indigo-500 via-teal-400 to-emerald-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <div class="mt-2 flex justify-between text-[11px] font-mono text-slate-500">
+                    <span id="kpi-initial-label">Início: R$ 255,00</span>
+                    <span id="kpi-goal-label">Alvo: R$ 500,00</span>
+                </div>
+            </div>
+
+            <!-- KPI 3: Placar Geral -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Placar &amp; Assertividade</span>
+                    <div class="p-2 rounded-lg bg-sky-500/10 text-sky-400">
+                        <i data-lucide="target" class="w-4 h-4"></i>
+                    </div>
+                </div>
+                <div class="flex items-baseline gap-3">
+                    <div class="text-2xl font-extrabold font-mono">
+                        <span id="kpi-wins" class="text-emerald-400">0</span>
+                        <span class="text-slate-600 text-lg mx-0.5">W</span>
+                        <span class="text-slate-600 text-base">×</span>
+                        <span id="kpi-losses" class="text-rose-400">0</span>
+                        <span class="text-slate-600 text-lg ml-0.5">L</span>
+                    </div>
+                    <span id="kpi-winrate" class="text-sm font-mono font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
+                        0.0%
+                    </span>
+                </div>
+                <p id="kpi-total-ops" class="mt-2.5 text-xs text-slate-400">
+                    Nenhuma operação registrada na sessão
+                </p>
+            </div>
+
+            <!-- KPI 4: Status do Ciclo Masaniello Atual -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+                <div class="flex items-center justify-between mb-2">
+                    <span id="kpi-cycle-title" class="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                        Ciclo #1 (2 de 5)
+                    </span>
+                    <span id="kpi-cycle-target-profit" class="text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md">
+                        Meta: +R$ 13,50
+                    </span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 mt-1">
+                    <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2">
+                        <span class="block text-[10px] uppercase text-slate-400">Vitórias</span>
+                        <span id="kpi-cycle-wins" class="text-base font-bold font-mono text-emerald-400">0 / 2</span>
+                    </div>
+                    <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2">
+                        <span class="block text-[10px] uppercase text-slate-400">Perdas (Trava)</span>
+                        <span id="kpi-cycle-losses" class="text-base font-bold font-mono text-rose-400">0 / 3</span>
+                    </div>
+                </div>
+                <div class="mt-2.5 flex items-center justify-between text-xs font-mono">
+                    <span class="text-slate-400">Saldo Ciclo:</span>
+                    <span id="kpi-cycle-balance" class="font-semibold text-slate-200">R$ 25,00 / R$ 25,00</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- NOVO: Card de Destaque "Sugestão da Próxima Entrada (Alvo da Projeção)" -->
+        <section id="projection-highlight-card" class="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/40 border-2 border-emerald-500/35 rounded-2xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <!-- Bloco Principal: Valor Sugerido + Seletor de Modo -->
+                <div class="space-y-2.5 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                            Sugestão da Próxima Entrada (Alvo da Projeção)
+                        </span>
+                        <span id="proj-phase-badge" class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                            Fase 1 de 3 • Escala Base
+                        </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-baseline gap-4">
+                        <div id="proj-suggested-value" class="text-3xl sm:text-4xl font-extrabold font-mono text-emerald-400 tracking-tight">
+                            R$ 7,25
+                        </div>
+                        <button type="button" id="btn-apply-projection-hero" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition-all cursor-pointer">
+                            <i data-lucide="check-circle" class="w-4 h-4"></i>
+                            Aplicar Sugestão da Projeção
+                        </button>
+                    </div>
+
+                    <!-- Seletor de Modo de Projeção -->
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        <span class="text-xs text-slate-400 font-medium">Modelo de Projeção:</span>
+                        <div class="inline-flex flex-wrap rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1" id="projection-mode-selector">
+                            <button type="button" data-mode="masaniello" class="proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                Masaniello Conservador 2/5
+                            </button>
+                            <button type="button" data-mode="soros1" class="proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200">
+                                Alavancagem Soros Nível 1
+                            </button>
+                            <button type="button" data-mode="proportional" class="proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200">
+                                Mão Proporcional ao Alvo (2,85%)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grid de Impacto & Distância até a Meta -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-[56%]">
+                    <!-- Box 1: Distância & Ciclos Restantes -->
+                    <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                            <i data-lucide="flag" class="w-3.5 h-3.5 text-indigo-400"></i>
+                            Distância para Meta
+                        </span>
+                        <div id="proj-missing-amount" class="text-base sm:text-lg font-bold font-mono text-white mt-1">
+                            Faltam R$ 245,00
+                        </div>
+                        <p id="proj-cycles-left" class="text-[11px] text-indigo-300 font-mono mt-1">
+                            ~18 ciclos completos (ou 41 wins)
+                        </p>
+                    </div>
+
+                    <!-- Box 2: Cenário se der WIN -->
+                    <div class="bg-emerald-950/25 border border-emerald-500/25 rounded-xl p-3.5 flex flex-col justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90 flex items-center gap-1">
+                            <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-400"></i>
+                            Cenário se der WIN
+                        </span>
+                        <div id="proj-win-net" class="text-base sm:text-lg font-bold font-mono text-emerald-400 mt-1">
+                            +R$ 6,16 líquido
+                        </div>
+                        <p id="proj-win-bank" class="text-[11px] text-emerald-200/85 font-mono mt-1">
+                            Banca: R$ 261,16 (2,5% da meta)
+                        </p>
+                    </div>
+
+                    <!-- Box 3: Cenário se der LOSS -->
+                    <div class="bg-rose-950/25 border border-rose-500/25 rounded-xl p-3.5 flex flex-col justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-rose-300/90 flex items-center gap-1">
+                            <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400"></i>
+                            Impacto se der LOSS
+                        </span>
+                        <div id="proj-loss-cycle-rem" class="text-base sm:text-lg font-bold font-mono text-rose-400 mt-1">
+                            Resta R$ 17,75 no ciclo
+                        </div>
+                        <p id="proj-loss-next-stake" class="text-[11px] text-rose-200/85 font-mono mt-1">
+                            Próx. tentativa: R$ 7,58
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2 & 3. Área de Operação Rápida + Painel Inteligente Masaniello -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Coluna Esquerda (5 cols): Operação Rápida -->
+            <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-5">
+                        <div class="flex items-center gap-2.5">
+                            <div class="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                                <i data-lucide="zap" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-base font-bold text-slate-100">Nova Operação</h2>
+                                <p class="text-xs text-slate-400">Sincronizada ao alvo da projeção</p>
+                            </div>
+                        </div>
+                        <span id="op-attempt-badge" class="text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+                            Tentativa 1/5
+                        </span>
+                    </div>
+
+                    <!-- Campo Valor da Entrada -->
+                    <div class="space-y-4">
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label for="input-stake" class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                                    Valor da Entrada (R$)
+                                </label>
+                                <button type="button" id="btn-use-suggestion" class="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 px-2.5 py-1 rounded-lg transition-colors cursor-pointer">
+                                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                    <span>Aplicar Sugestão (<span id="lbl-suggestion-inline">R$ 7,25</span>)</span>
+                                </button>
+                            </div>
+                            <div class="relative">
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold text-lg">R$</span>
+                                <input type="number" id="input-stake" step="0.01" min="0.50" value="7.25"
+                                    class="w-full bg-slate-950 border-2 border-slate-700 focus:border-emerald-500 rounded-2xl pl-12 pr-4 py-3.5 text-2xl font-bold font-mono text-white focus:outline-none transition-colors">
+                            </div>
+                            <div id="stake-mode-indicator" class="mt-1.5 flex items-center justify-between text-xs">
+                                <span class="text-emerald-400 flex items-center gap-1">
+                                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                                    Sincronizado com alvo da projeção
+                                </span>
+                                <span id="stake-bank-pct" class="font-mono text-slate-400">2,84% da banca</span>
+                            </div>
+                        </div>
+
+                        <!-- Payout e Preview de Retorno -->
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3">
+                                <label for="input-payout" class="block text-[11px] font-medium text-slate-400 mb-1">
+                                    Payout Corretora (%)
+                                </label>
+                                <div class="relative flex items-center">
+                                    <input type="number" id="input-payout" step="1" min="1" max="100" value="85"
+                                        class="w-full bg-transparent text-lg font-bold font-mono text-slate-100 focus:outline-none pr-6">
+                                    <span class="text-slate-500 font-mono font-bold text-sm">%</span>
+                                </div>
+                            </div>
+
+                            <div class="bg-emerald-950/25 border border-emerald-500/20 rounded-xl p-3">
+                                <span class="block text-[11px] font-medium text-emerald-300/80 mb-1">
+                                    Lucro Estimado (WIN)
+                                </span>
+                                <div id="preview-profit" class="text-lg font-bold font-mono text-emerald-400">
+                                    +R$ 6,16
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Botões WIN / LOSS -->
+                <div class="mt-6 pt-5 border-t border-slate-800/80">
+                    <div id="cycle-locked-overlay" class="hidden mb-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center justify-between gap-2">
+                        <span>Trava de 3 perdas atingida neste ciclo.</span>
+                        <button type="button" id="btn-start-fresh-cycle" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition-colors">
+                            Novo Ciclo Limpo
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3.5">
+                        <button type="button" id="btn-win" class="group relative flex flex-col items-center justify-center py-4 px-4 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 active:scale-[0.98] text-slate-950 font-extrabold shadow-lg shadow-emerald-600/25 transition-all cursor-pointer">
+                            <div class="flex items-center gap-2 text-lg tracking-wide">
+                                <i data-lucide="trending-up" class="w-6 h-6 stroke-[2.75]"></i>
+                                <span>WIN</span>
+                            </div>
+                            <span id="btn-win-sub" class="text-[11px] font-mono font-bold text-emerald-950/80 mt-0.5">
+                                +R$ 6,16
+                            </span>
+                        </button>
+
+                        <button type="button" id="btn-loss" class="group relative flex flex-col items-center justify-center py-4 px-4 rounded-2xl bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 active:scale-[0.98] text-white font-extrabold shadow-lg shadow-rose-600/25 transition-all cursor-pointer">
+                            <div class="flex items-center gap-2 text-lg tracking-wide">
+                                <i data-lucide="trending-down" class="w-6 h-6 stroke-[2.75]"></i>
+                                <span>LOSS</span>
+                            </div>
+                            <span id="btn-loss-sub" class="text-[11px] font-mono font-semibold text-rose-100/90 mt-0.5">
+                                -R$ 7,25
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Coluna Direita (7 cols): Gráfico de Evolução + Mapa do Ciclo Masaniello -->
+            <div class="lg:col-span-7 flex flex-col gap-6">
+                <!-- Gráfico de Evolução da Banca -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex-1 flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                                <i data-lucide="line-chart" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-sm font-bold text-slate-100">Curva de Evolução da Banca</h2>
+                                <p class="text-xs text-slate-400">Crescimento operação a operação vs. Meta</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-4 text-xs">
+                            <span class="flex items-center gap-1.5 text-slate-300">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                                Banca (R$)
+                            </span>
+                            <span class="flex items-center gap-1.5 text-slate-400">
+                                <span class="w-3 h-0.5 border-t-2 border-dashed border-indigo-400"></span>
+                                Meta
+                            </span>
+                        </div>
+                    </div>
+                    <div class="relative w-full h-56 sm:h-64">
+                        <canvas id="bankChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Mapa Visual do Ciclo Atual (5 Slots) -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+                                Mapa do Ciclo Masaniello (Meta: 2 Acertos em 5 Chances)
+                            </h3>
+                            <p class="text-xs text-slate-400 mt-0.5">
+                                Risco travado em <span id="map-cycle-cap" class="font-mono text-slate-200">R$ 25,00</span> • Trava automática após 3 derrotas no ciclo
+                            </p>
+                        </div>
+                        <div id="escalation-pill" class="hidden">
+                            <button type="button" id="btn-apply-escalation" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/25 transition-all">
+                                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                                <span id="escalation-btn-text">Escalonar Ciclo para R$ 32,00</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 5 Slots Visuais das Tentativas do Ciclo -->
+                    <div id="cycle-slots-grid" class="grid grid-cols-5 gap-2.5">
+                        <!-- Renderizado dinamicamente via JS -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Roadmap / Tabela de Projeção da Banca até a Meta -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                        <i data-lucide="map" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-100">Roadmap de Projeção da Banca até a Meta</h2>
+                        <p class="text-xs text-slate-400">Escalonamento progressivo em 3 fases de <span id="roadmap-range-lbl" class="font-mono text-slate-200">R$ 255,00 → R$ 500,00</span> sem elevar o risco percentual</p>
+                    </div>
+                </div>
+                <span id="roadmap-active-summary" class="text-xs font-mono font-semibold px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                    Degrau Atual: Fase 1
+                </span>
+            </div>
+
+            <div id="projection-roadmap-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- Preenchido dinamicamente via JS com as 3 fases da projeção -->
+            </div>
+        </section>
+
+        <!-- 5. Histórico Detalhado de Operações -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+            <div class="p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-slate-800 text-slate-300">
+                        <i data-lucide="history" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-100">Histórico Detalhado de Operações</h2>
+                        <p class="text-xs text-slate-400">Registro salvo automaticamente no navegador (localStorage)</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 text-xs font-mono">
+                    <span class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                        Lucro Líquido: <strong id="table-net-profit" class="text-emerald-400">R$ 0,00</strong>
+                    </span>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-800/80 bg-slate-950/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            <th class="py-3.5 px-4"># Op</th>
+                            <th class="py-3.5 px-4">Ciclo</th>
+                            <th class="py-3.5 px-4">Horário</th>
+                            <th class="py-3.5 px-4">Entrada</th>
+                            <th class="py-3.5 px-4">Payout</th>
+                            <th class="py-3.5 px-4">Resultado</th>
+                            <th class="py-3.5 px-4">Lucro / Prejuízo</th>
+                            <th class="py-3.5 px-4 text-right">Banca Resultante</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-table-body" class="divide-y divide-slate-800/60 text-sm">
+                        <!-- Preenchido via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // =========================================================================
+        // MOTOR MATEMÁTICO MASANIELLO (2 ACERTOS EM 5 TENTATIVAS) & GESTÃO DE ESTADO
+        // =========================================================================
+
+        const STORAGE_KEY = 'masaniello_trading_panel_v2';
+
+        const DEFAULT_STATE = {
+            initialBank: 255.00,
+            targetBank: 500.00,
+            defaultPayout: 85,
+            cycleCapital: 25.00,
+            projectionMode: 'masaniello', // 'masaniello' | 'soros1' | 'proportional'
+            currentCycleNumber: 1,
+            cycleEvents: [], // Array de { result: 'WIN'|'LOSS', stake: number, pnl: number, payout: number }
+            cycleLocked: false,
+            history: [],     // Array de operações completas
+            manualStakeOverride: null
+        };
+
+        let state = loadState();
+        let bankChartInstance = null;
+
+        // Carrega estado do localStorage com fallback seguro
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('masaniello_trading_panel_v1');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    return { ...DEFAULT_STATE, ...parsed };
+                }
+            } catch (e) {
+                console.error('Erro ao carregar localStorage:', e);
+            }
+            return JSON.parse(JSON.stringify(DEFAULT_STATE));
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.error('Erro ao salvar localStorage:', e);
+            }
+        }
+
+        // Formatação de Moeda BRL
+        function formatBRL(value) {
+            const num = Number(value) || 0;
+            return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        }
+
+        function formatSignedBRL(value) {
+            const num = Number(value) || 0;
+            const prefix = num > 0 ? '+' : '';
+            return prefix + formatBRL(num);
+        }
+
+        /**
+         * Calcula a matriz combinatória exata do Masaniello para k vitórias necessárias em n tentativas
+         * e retorna a entrada recomendada e a meta de lucro total do ciclo.
+         */
+        function computeMasanielloStep(capital, payoutPct, winsNeeded, eventsLeft, currentCycleBalance) {
+            const payout = Math.max(0.01, payoutPct / 100);
+            const odds = 1 + payout; // Retorno bruto por unidade apostada
+
+            if (winsNeeded <= 0 || eventsLeft <= 0 || currentCycleBalance <= 0) {
+                return { stake: 0, targetFinalCapital: capital };
+            }
+
+            // Programação dinâmica para calcular os coeficientes M(n, k) do Masaniello
+            // M[n][k] = fator de crescimento garantido do capital com n eventos restantes e k vitórias necessárias
+            const nMax = eventsLeft;
+            const kMax = winsNeeded;
+            const M = Array.from({ length: nMax + 1 }, () => Array(kMax + 1).fill(0));
+
+            for (let n = 0; n <= nMax; n++) {
+                M[n][0] = 1; // 0 vitórias necessárias -> fator 1
+            }
+
+            for (let n = 1; n <= nMax; n++) {
+                for (let k = 1; k <= kMax; k++) {
+                    if (k > n) {
+                        M[n][k] = 0; // Impossível atingir k vitórias em menos de k eventos
+                    } else if (k === n) {
+                        M[n][k] = Math.pow(odds, n); // Precisa ganhar todas (All-in composto / Soros)
+                    } else {
+                        const prevWin = M[n - 1][k - 1];
+                        const prevLoss = M[n - 1][k];
+                        M[n][k] = (odds * prevWin * prevLoss) / (prevWin + (odds - 1) * prevLoss);
+                    }
+                }
+            }
+
+            // Fórmula clássica do Masaniello para a aposta atual:
+            // Stake = CapitalAtual * (1 - M[n-1][k] / M[n][k])  ou equivalente pela razão de odds
+            const mCurr = M[nMax][kMax];
+            const mLoss = M[nMax - 1][kMax];
+
+            let stake = 0;
+            if (mCurr > 0 && mLoss > 0) {
+                stake = currentCycleBalance * (1 - (mLoss / mCurr));
+            } else {
+                // Caso k === n (precisa acertar todas as restantes)
+                stake = currentCycleBalance;
+            }
+
+            // Meta de retorno total do ciclo completo (partindo do capital inicial do ciclo)
+            const fullFactor = getFullCycleFactor(payout);
+            const targetFinalCapital = capital * fullFactor;
+
+            return {
+                stake: Math.max(0.50, Math.round(stake * 100) / 100),
+                targetFinalCapital: Math.round(targetFinalCapital * 100) / 100
+            };
+        }
+
+        // Fator de retorno do ciclo 2 de 5 desde o início
+        function getFullCycleFactor(payout) {
+            const odds = 1 + payout;
+            const M = Array.from({ length: 6 }, () => Array(3).fill(0));
+            for (let n = 0; n <= 5; n++) M[n][0] = 1;
+            for (let n = 1; n <= 5; n++) {
+                for (let k = 1; k <= 2; k++) {
+                    if (k > n) M[n][k] = 0;
+                    else if (k === n) M[n][k] = Math.pow(odds, n);
+                    else {
+                        M[n][k] = (odds * M[n - 1][k - 1] * M[n - 1][k]) / (M[n - 1][k - 1] + (odds - 1) * M[n - 1][k]);
+                    }
+                }
+            }
+            return M[5][2];
+        }
+
+        // Calcula o estado derivado completo da sessão e do ciclo atual
+        function getDerivedMetrics() {
+            const totalNetPnL = state.history.reduce((acc, op) => acc + op.pnl, 0);
+            const currentBank = Math.round((state.initialBank + totalNetPnL) * 100) / 100;
+
+            const wins = state.history.filter(op => op.result === 'WIN').length;
+            const losses = state.history.filter(op => op.result === 'LOSS').length;
+            const totalOps = state.history.length;
+            const winRate = totalOps > 0 ? (wins / totalOps) * 100 : 0;
+
+            // Progresso até a meta
+            const totalDistance = Math.max(0.01, state.targetBank - state.initialBank);
+            const currentGain = currentBank - state.initialBank;
+            const goalPct = Math.max(0, Math.min(100, (currentGain / totalDistance) * 100));
+            const remainingToGoal = Math.max(0, Math.round((state.targetBank - currentBank) * 100) / 100);
+
+            // Métricas do ciclo atual (2 de 5)
+            const cycleWins = state.cycleEvents.filter(e => e.result === 'WIN').length;
+            const cycleLosses = state.cycleEvents.filter(e => e.result === 'LOSS').length;
+            const cyclePnL = state.cycleEvents.reduce((acc, e) => acc + e.pnl, 0);
+            const cycleBalance = Math.max(0, Math.round((state.cycleCapital + cyclePnL) * 100) / 100);
+
+            const winsNeeded = Math.max(0, 2 - cycleWins);
+            const eventsLeft = Math.max(0, 5 - state.cycleEvents.length);
+
+            const activePayout = Number(document.getElementById('input-payout')?.value) || state.defaultPayout;
+            const payoutDecimal = Math.max(0.01, activePayout / 100);
+
+            const masaniello = computeMasanielloStep(
+                state.cycleCapital,
+                activePayout,
+                winsNeeded,
+                eventsLeft,
+                cycleBalance
+            );
+
+            const cycleTargetProfit = Math.round((masaniello.targetFinalCapital - state.cycleCapital) * 100) / 100;
+
+            // Determina a fase atual da projeção (3 fases proporcionais entre initialBank e targetBank)
+            const phases = getProjectionPhases(currentBank, activePayout);
+            const activePhase = phases.find(p => p.isCurrent) || phases[phases.length - 1];
+
+            // Calcula a sugestão da próxima entrada conforme o Modo de Projeção ativo
+            const baseProportionalStake = Math.max(1.00, Math.round((currentBank * 0.0285) * 100) / 100);
+            let suggestedStake = masaniello.stake;
+
+            if (state.projectionMode === 'soros1') {
+                // Soros Nível 1: Se a última operação foi WIN (e ainda não fechou mão de Soros), reinveste entrada + lucro
+                const lastOp = state.history[state.history.length - 1];
+                const prevOp = state.history[state.history.length - 2];
+                const isSecondSorosStep = lastOp && lastOp.result === 'WIN' && (!prevOp || prevOp.result === 'LOSS' || prevOp.stake >= lastOp.stake);
+
+                if (isSecondSorosStep) {
+                    suggestedStake = Math.round((lastOp.stake + lastOp.pnl) * 100) / 100;
+                } else {
+                    suggestedStake = baseProportionalStake;
+                }
+            } else if (state.projectionMode === 'proportional') {
+                // Mão Fixa Proporcional ao Alvo (2,85% da banca atual)
+                suggestedStake = baseProportionalStake;
+            } else {
+                // Modo 'masaniello': usa o cálculo exato do ciclo atual ajustado pelo capital do ciclo
+                suggestedStake = masaniello.stake;
+            }
+
+            // Garante que a sugestão não ultrapasse a banca atual nem o capital restante se estiver abaixo da meta
+            suggestedStake = Math.min(currentBank, Math.max(0.50, Math.round(suggestedStake * 100) / 100));
+
+            // Simulação se a próxima entrada sugerida der WIN
+            const winNetProfit = Math.round((suggestedStake * payoutDecimal) * 100) / 100;
+            const projectedBankAfterWin = Math.round((currentBank + winNetProfit) * 100) / 100;
+            const projectedGoalPctAfterWin = Math.max(0, Math.min(100, ((projectedBankAfterWin - state.initialBank) / totalDistance) * 100));
+
+            // Simulação se a próxima entrada sugerida der LOSS
+            const lossCycleRemaining = Math.max(0, Math.round((cycleBalance - suggestedStake) * 100) / 100);
+            let nextStakeAfterLoss = baseProportionalStake;
+            if (state.projectionMode === 'masaniello') {
+                if (cycleLosses + 1 >= 3 || eventsLeft - 1 <= 0 || lossCycleRemaining <= 0) {
+                    nextStakeAfterLoss = 0; // Acionará trava de 3 perdas
+                } else {
+                    const simLoss = computeMasanielloStep(
+                        state.cycleCapital,
+                        activePayout,
+                        winsNeeded,
+                        eventsLeft - 1,
+                        lossCycleRemaining
+                    );
+                    nextStakeAfterLoss = simLoss.stake;
+                }
+            } else if (state.projectionMode === 'soros1') {
+                const bankAfterLoss = Math.max(0, currentBank - suggestedStake);
+                nextStakeAfterLoss = Math.max(0.50, Math.round((bankAfterLoss * 0.0285) * 100) / 100);
+            }
+
+            // Estimativa de ciclos e vitórias restantes para bater a meta
+            const avgCycleProfit = Math.max(1, cycleTargetProfit);
+            const cyclesRemaining = remainingToGoal > 0 ? Math.ceil(remainingToGoal / avgCycleProfit) : 0;
+            const winsRemainingAtCurrentPace = remainingToGoal > 0 ? Math.ceil(remainingToGoal / Math.max(0.5, winNetProfit)) : 0;
+
+            return {
+                currentBank,
+                totalNetPnL,
+                wins,
+                losses,
+                totalOps,
+                winRate,
+                goalPct,
+                remainingToGoal,
+                cycleWins,
+                cycleLosses,
+                cyclePnL,
+                cycleBalance,
+                winsNeeded,
+                eventsLeft,
+                suggestedStake,
+                cycleTargetProfit,
+                phases,
+                activePhase,
+                winNetProfit,
+                projectedBankAfterWin,
+                projectedGoalPctAfterWin,
+                lossCycleRemaining,
+                nextStakeAfterLoss,
+                cyclesRemaining,
+                winsRemainingAtCurrentPace
+            };
+        }
+
+        // Gera as 3 fases escalonadas dinamicamente entre initialBank e targetBank
+        function getProjectionPhases(currentBank, payoutPct) {
+            const start = state.initialBank;
+            const end = state.targetBank;
+            const span = Math.max(30, end - start);
+
+            const p1End = Math.round(start + span * 0.27); // ~320 quando 255->500
+            const p2End = Math.round(start + span * 0.63); // ~410 quando 255->500
+
+            const cap1 = Math.max(10, Math.round(start * 0.098));         // R$ 25,00
+            const cap2 = Math.max(12, Math.round(p1End * 0.10));          // R$ 32,00
+            const cap3 = Math.max(15, Math.round(p2End * 0.098));         // R$ 40,00
+
+            const factor = getFullCycleFactor(payoutPct / 100);
+
+            const rawPhases = [
+                {
+                    num: 1,
+                    name: 'Fase 1 • Acumulação Base',
+                    minBank: start,
+                    maxBank: p1End,
+                    cycleCap: cap1,
+                    baseEntry: computeMasanielloStep(cap1, payoutPct, 2, 5, cap1).stake,
+                    cycleProfit: Math.round((cap1 * factor - cap1) * 100) / 100,
+                    isCurrent: currentBank < p1End
+                },
+                {
+                    num: 2,
+                    name: 'Fase 2 • Escalonamento Intermediário',
+                    minBank: p1End,
+                    maxBank: p2End,
+                    cycleCap: cap2,
+                    baseEntry: computeMasanielloStep(cap2, payoutPct, 2, 5, cap2).stake,
+                    cycleProfit: Math.round((cap2 * factor - cap2) * 100) / 100,
+                    isCurrent: currentBank >= p1End && currentBank < p2End
+                },
+                {
+                    num: 3,
+                    name: 'Fase 3 • Reta Final até a Meta',
+                    minBank: p2End,
+                    maxBank: end,
+                    cycleCap: cap3,
+                    baseEntry: computeMasanielloStep(cap3, payoutPct, 2, 5, cap3).stake,
+                    cycleProfit: Math.round((cap3 * factor - cap3) * 100) / 100,
+                    isCurrent: currentBank >= p2End
+                }
+            ];
+
+            return rawPhases.map(p => ({
+                ...p,
+                isCompleted: currentBank >= p.maxBank,
+                cyclesNeeded: Math.max(1, Math.ceil((p.maxBank - p.minBank) / Math.max(1, p.cycleProfit)))
+            }));
+        }
+
+        // =========================================================================
+        // NOTIFICAÇÕES E BANNERS VISUAIS
+        // =========================================================================
+
+        function showToast(title, message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const styles = {
+                win: 'bg-slate-900/95 border-emerald-500/40 text-emerald-100 shadow-emerald-950/50',
+                loss: 'bg-slate-900/95 border-rose-500/40 text-rose-100 shadow-rose-950/50',
+                warn: 'bg-slate-900/95 border-amber-500/40 text-amber-100 shadow-amber-950/50',
+                info: 'bg-slate-900/95 border-indigo-500/40 text-slate-100 shadow-slate-950/50'
+            };
+
+            const icons = {
+                win: '<i data-lucide="award" class="w-5 h-5 text-emerald-400 shrink-0"></i>',
+                loss: '<i data-lucide="alert-octagon" class="w-5 h-5 text-rose-400 shrink-0"></i>',
+                warn: '<i data-lucide="shield-alert" class="w-5 h-5 text-amber-400 shrink-0"></i>',
+                info: '<i data-lucide="info" class="w-5 h-5 text-indigo-400 shrink-0"></i>'
+            };
+
+            toast.className = `pointer-events-auto border rounded-2xl p-4 shadow-2xl backdrop-blur-md flex items-start gap-3 transition-all duration-300 transform translate-y-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `
+                ${icons[type] || icons.info}
+                <div class="flex-1 text-xs leading-relaxed">
+                    <p class="font-bold text-sm mb-0.5">${title}</p>
+                    <p class="opacity-90">${message}</p>
+                </div>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 5000);
+        }
+
+        function updateStatusBanner(metrics) {
+            const banner = document.getElementById('status-banner');
+
+            // 1. Meta Global Atingida
+            if (metrics.currentBank >= state.targetBank) {
+                banner.className = 'rounded-2xl p-4 border bg-emerald-950/40 border-emerald-500/40 text-emerald-100 flex flex-wrap items-center justify-between gap-3';
+                banner.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <div class="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400">
+                            <i data-lucide="trophy" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-sm sm:text-base text-emerald-300">Meta da Banca Atingida! (${formatBRL(metrics.currentBank)})</h3>
+                            <p class="text-xs text-emerald-200/80">Parabéns! Você alcançou o objetivo de ${formatBRL(state.targetBank)}. Proteja seu lucro encerrando a sessão ou definindo uma nova meta.</p>
+                        </div>
+                    </div>
+                `;
+                banner.classList.remove('hidden');
+                lucide.createIcons();
+                return;
+            }
+
+            // 2. Trava de Segurança (3 Perdas no Ciclo)
+            if (state.cycleLocked) {
+                banner.className = 'rounded-2xl p-4 border bg-rose-950/40 border-rose-500/40 text-rose-100 flex flex-wrap items-center justify-between gap-4';
+                banner.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <div class="p-2.5 rounded-xl bg-rose-500/20 text-rose-400 shrink-0">
+                            <i data-lucide="shield-alert" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-sm sm:text-base text-rose-300">Trava de Segurança Acionada (3 Perdas no Ciclo #${state.currentCycleNumber})</h3>
+                            <p class="text-xs text-rose-200/85">Prejuízo travado no bloco sem comprometer sua banca principal. <strong>Recomendação:</strong> faça uma pausa de 15 a 30 minutos, mude de par e inicie um novo ciclo limpo sem dobrar a mão.</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="startNextCycle(true)" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold shadow-lg transition-colors shrink-0">
+                        Iniciar Ciclo #${state.currentCycleNumber + 1} Limpo
+                    </button>
+                `;
+                banner.classList.remove('hidden');
+                lucide.createIcons();
+                return;
+            }
+
+            banner.classList.add('hidden');
+        }
+
+        // =========================================================================
+        // AÇÕES DO OPERADOR (WIN, LOSS, DESFAZER, RESETAR, ESCALONAR)
+        // =========================================================================
+
+        function registerOperation(result) {
+            if (state.cycleLocked) {
+                showToast('Ciclo Travado', 'Inicie um novo ciclo limpo antes de registrar novas operações.', 'warn');
+                return;
+            }
+
+            const stakeInput = document.getElementById('input-stake');
+            const payoutInput = document.getElementById('input-payout');
+
+            const stake = Math.max(0.50, parseFloat(stakeInput.value) || 0);
+            const payout = Math.max(1, Math.min(100, parseFloat(payoutInput.value) || state.defaultPayout));
+
+            const metricsBefore = getDerivedMetrics();
+            if (stake > metricsBefore.currentBank) {
+                showToast('Saldo Insuficiente', `O valor da entrada (${formatBRL(stake)}) é maior que sua banca atual (${formatBRL(metricsBefore.currentBank)}).`, 'loss');
+                return;
+            }
+
+            const pnl = result === 'WIN'
+                ? Math.round((stake * (payout / 100)) * 100) / 100
+                : -Math.round(stake * 100) / 100;
+
+            const newBank = Math.round((metricsBefore.currentBank + pnl) * 100) / 100;
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+            const cycleNumberAtOp = state.currentCycleNumber;
+
+            // Registra no histórico global
+            state.history.push({
+                id: state.history.length + 1,
+                cycle: cycleNumberAtOp,
+                time: timeStr,
+                stake,
+                payout,
+                result,
+                pnl,
+                resultingBank: newBank
+            });
+
+            // Registra no ciclo atual
+            state.cycleEvents.push({
+                result,
+                stake,
+                pnl,
+                payout
+            });
+
+            // Limpa override manual para que a próxima entrada receba a sugestão Masaniello atualizada
+            state.manualStakeOverride = null;
+
+            // Avalia fechamento ou trava do ciclo atual
+            const cycleWins = state.cycleEvents.filter(e => e.result === 'WIN').length;
+            const cycleLosses = state.cycleEvents.filter(e => e.result === 'LOSS').length;
+            const cycleNetPnL = state.cycleEvents.reduce((acc, e) => acc + e.pnl, 0);
+
+            if (cycleWins >= 2) {
+                // Ciclo concluído com sucesso!
+                showToast(
+                    `Ciclo #${cycleNumberAtOp} Concluído com Lucro!`,
+                    `Você atingiu 2 vitórias no ciclo (${formatSignedBRL(cycleNetPnL)}). Iniciando Ciclo #${cycleNumberAtOp + 1} automaticamente.`,
+                    'win'
+                );
+                state.currentCycleNumber += 1;
+                state.cycleEvents = [];
+                state.cycleLocked = false;
+            } else if (cycleLosses >= 3 || state.cycleEvents.length >= 5) {
+                // Trava de segurança (3 perdas consecutivas ou fim das 5 tentativas sem 2 acertos)
+                state.cycleLocked = true;
+                showToast(
+                    `Trava de Segurança — Ciclo #${cycleNumberAtOp}`,
+                    `Limite de 3 perdas atingido (${formatSignedBRL(cycleNetPnL)}). Faça uma pausa antes de abrir o Ciclo #${cycleNumberAtOp + 1}.`,
+                    'loss'
+                );
+            } else {
+                // Continua no mesmo ciclo
+                if (result === 'WIN') {
+                    showToast('WIN Registrado!', `Lucro de ${formatSignedBRL(pnl)} • Falta 1 vitória para fechar o Ciclo #${cycleNumberAtOp}.`, 'win');
+                } else {
+                    showToast('LOSS Registrado', `Perda de ${formatBRL(stake)} • Entrada ajustada pelo Masaniello para recuperar no ciclo.`, 'loss');
+                }
+            }
+
+            saveState();
+            renderAll(true);
+        }
+
+        function startNextCycle(notify = false) {
+            state.currentCycleNumber += 1;
+            state.cycleEvents = [];
+            state.cycleLocked = false;
+            state.manualStakeOverride = null;
+            saveState();
+            renderAll(true);
+            if (notify) {
+                showToast(`Ciclo #${state.currentCycleNumber} Iniciado`, `Novo bloco limpo com capital de ${formatBRL(state.cycleCapital)}.`, 'info');
+            }
+        }
+
+        function undoLastOperation() {
+            if (state.history.length === 0) return;
+
+            // Remove a última operação e reconstrói o estado dos ciclos de forma determinística
+            state.history.pop();
+            rebuildCyclesFromHistory();
+            state.manualStakeOverride = null;
+
+            saveState();
+            renderAll(true);
+            showToast('Operação Desfeita', 'O último lançamento foi removido e o ciclo foi recalculado.', 'info');
+        }
+
+        // Reconstrói o estado exato dos ciclos a partir do histórico (garante consistência perfeita no Desfazer)
+        function rebuildCyclesFromHistory() {
+            let cycleNum = 1;
+            let events = [];
+            let locked = false;
+
+            for (const op of state.history) {
+                if (locked) {
+                    cycleNum += 1;
+                    events = [];
+                    locked = false;
+                }
+                events.push({
+                    result: op.result,
+                    stake: op.stake,
+                    pnl: op.pnl,
+                    payout: op.payout
+                });
+
+                const w = events.filter(e => e.result === 'WIN').length;
+                const l = events.filter(e => e.result === 'LOSS').length;
+
+                if (w >= 2) {
+                    cycleNum += 1;
+                    events = [];
+                    locked = false;
+                } else if (l >= 3 || events.length >= 5) {
+                    locked = true;
+                }
+            }
+
+            state.currentCycleNumber = cycleNum;
+            state.cycleEvents = events;
+            state.cycleLocked = locked;
+        }
+
+        function resetSession() {
+            const preservedSettings = {
+                initialBank: state.initialBank,
+                targetBank: state.targetBank,
+                defaultPayout: state.defaultPayout,
+                cycleCapital: state.cycleCapital
+            };
+            state = {
+                ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+                ...preservedSettings
+            };
+            saveState();
+            renderAll(true);
+            showToast('Sessão Resetada', 'Banca e ciclos reiniciados com os parâmetros atuais.', 'info');
+        }
+
+        // =========================================================================
+        // RENDERIZAÇÃO DA INTERFACE E GRÁFICO
+        // =========================================================================
+
+        function renderAll(syncStakeWithSuggestion = false) {
+            const m = getDerivedMetrics();
+
+            // 1. KPIs Superiores
+            document.getElementById('kpi-current-bank').textContent = formatBRL(m.currentBank);
+            const pctChange = state.initialBank > 0 ? ((m.currentBank - state.initialBank) / state.initialBank) * 100 : 0;
+            const diffBadge = document.getElementById('kpi-bank-diff-badge');
+            diffBadge.textContent = `${pctChange >= 0 ? '+' : ''}${pctChange.toFixed(2)}%`;
+            diffBadge.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold ${
+                pctChange > 0 ? 'bg-emerald-500/15 text-emerald-400' :
+                pctChange < 0 ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-800 text-slate-300'
+            }`;
+            document.getElementById('kpi-bank-diff-val').textContent = `${formatSignedBRL(m.totalNetPnL)} desde o início`;
+
+            // Meta
+            document.getElementById('kpi-goal-target').textContent = `Meta: ${formatBRL(state.targetBank)}`;
+            document.getElementById('kpi-goal-percent').textContent = `${m.goalPct.toFixed(1)}%`;
+            document.getElementById('kpi-goal-remaining').textContent = m.remainingToGoal > 0
+                ? `Faltam ${formatBRL(m.remainingToGoal)}`
+                : 'Meta concluída!';
+            document.getElementById('kpi-goal-bar').style.width = `${m.goalPct}%`;
+            document.getElementById('kpi-initial-label').textContent = `Início: ${formatBRL(state.initialBank)}`;
+            document.getElementById('kpi-goal-label').textContent = `Alvo: ${formatBRL(state.targetBank)}`;
+
+            // Placar
+            document.getElementById('kpi-wins').textContent = m.wins;
+            document.getElementById('kpi-losses').textContent = m.losses;
+            const wrEl = document.getElementById('kpi-winrate');
+            wrEl.textContent = `${m.winRate.toFixed(1)}%`;
+            wrEl.className = `text-sm font-mono font-bold px-2 py-0.5 rounded-md ${
+                m.winRate >= 50 && m.totalOps > 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-slate-800 text-slate-300'
+            }`;
+            document.getElementById('kpi-total-ops').textContent = m.totalOps === 0
+                ? 'Nenhuma operação registrada na sessão'
+                : `${m.totalOps} ${m.totalOps === 1 ? 'operação executada' : 'operações executadas'}`;
+
+            // Ciclo Atual
+            document.getElementById('kpi-cycle-title').textContent = `Ciclo #${state.currentCycleNumber} (2 de 5)`;
+            document.getElementById('kpi-cycle-target-profit').textContent = `Meta: ${formatSignedBRL(m.cycleTargetProfit)}`;
+            document.getElementById('kpi-cycle-wins').textContent = `${m.cycleWins} / 2`;
+            document.getElementById('kpi-cycle-losses').textContent = `${m.cycleLosses} / 3`;
+            const cycBalEl = document.getElementById('kpi-cycle-balance');
+            cycBalEl.textContent = `${formatBRL(m.cycleBalance)} / ${formatBRL(state.cycleCapital)}`;
+            cycBalEl.className = `font-semibold ${
+                m.cyclePnL > 0 ? 'text-emerald-400' : m.cyclePnL < 0 ? 'text-rose-400' : 'text-slate-200'
+            }`;
+
+            // NOVO: Renderiza Card de Destaque "Sugestão da Próxima Entrada (Alvo da Projeção)"
+            renderProjectionHighlightCard(m);
+
+            // 2. Área de Operação Rápida
+            const attemptNum = Math.min(5, state.cycleEvents.length + 1);
+            document.getElementById('op-attempt-badge').textContent = state.cycleLocked
+                ? 'Ciclo Travado'
+                : `Tentativa ${attemptNum}/5`;
+
+            document.getElementById('lbl-suggestion-inline').textContent = formatBRL(m.suggestedStake);
+
+            const stakeInput = document.getElementById('input-stake');
+            if (syncStakeWithSuggestion || state.manualStakeOverride === null) {
+                stakeInput.value = m.suggestedStake.toFixed(2);
+            }
+
+            updateStakePreview(m);
+
+            // Controle de trava do ciclo
+            const lockedOverlay = document.getElementById('cycle-locked-overlay');
+            const btnWin = document.getElementById('btn-win');
+            const btnLoss = document.getElementById('btn-loss');
+
+            if (state.cycleLocked) {
+                lockedOverlay.classList.remove('hidden');
+                btnWin.disabled = true;
+                btnLoss.disabled = true;
+                btnWin.classList.add('opacity-40', 'pointer-events-none');
+                btnLoss.classList.add('opacity-40', 'pointer-events-none');
+            } else {
+                lockedOverlay.classList.add('hidden');
+                btnWin.disabled = false;
+                btnLoss.disabled = false;
+                btnWin.classList.remove('opacity-40', 'pointer-events-none');
+                btnLoss.classList.remove('opacity-40', 'pointer-events-none');
+            }
+
+            // Botão Desfazer
+            document.getElementById('btn-undo').disabled = state.history.length === 0;
+
+            // 3. Mapa Visual dos 5 Slots do Ciclo
+            renderCycleSlots(m);
+
+            // Sugestão de Escalonamento de Ciclo (Fase 2: >= 320 -> R$ 32 | Fase 3: >= 408 -> R$ 40)
+            checkEscalationSuggestion(m);
+
+            // 4. Banner de Status
+            updateStatusBanner(m);
+
+            // NOVO: Renderiza Roadmap das 3 Fases até a Meta
+            renderProjectionRoadmap(m);
+
+            // 5. Tabela de Histórico
+            renderHistoryTable(m);
+
+            // 6. Gráfico de Evolução
+            renderBankChart();
+        }
+
+        function renderProjectionHighlightCard(m) {
+            document.getElementById('proj-suggested-value').textContent = formatBRL(m.suggestedStake);
+            document.getElementById('proj-phase-badge').textContent = `${m.activePhase.name} • Ciclo ${formatBRL(state.cycleCapital)}`;
+
+            // Atualiza botões do seletor de modo
+            document.querySelectorAll('.proj-mode-btn').forEach(btn => {
+                const mode = btn.getAttribute('data-mode');
+                if (mode === state.projectionMode) {
+                    btn.className = 'proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer';
+                } else {
+                    btn.className = 'proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200 border border-transparent cursor-pointer';
+                }
+            });
+
+            // Box 1: Distância & Ciclos/Vitórias restantes
+            document.getElementById('proj-missing-amount').textContent = m.remainingToGoal > 0
+                ? `Faltam ${formatBRL(m.remainingToGoal)}`
+                : 'Meta Atingida!';
+            document.getElementById('proj-cycles-left').textContent = m.remainingToGoal > 0
+                ? `~${m.cyclesRemaining} ciclos líquidos (ou ${m.winsRemainingAtCurrentPace} wins)`
+                : `Alvo de ${formatBRL(state.targetBank)} concluído!`;
+
+            // Box 2: Cenário se der WIN
+            document.getElementById('proj-win-net').textContent = `${formatSignedBRL(m.winNetProfit)} líquido`;
+            document.getElementById('proj-win-bank').textContent = `Banca: ${formatBRL(m.projectedBankAfterWin)} (${m.projectedGoalPctAfterWin.toFixed(1)}% da meta)`;
+
+            // Box 3: Cenário se der LOSS
+            if (state.projectionMode === 'masaniello') {
+                document.getElementById('proj-loss-cycle-rem').textContent = `Resta ${formatBRL(m.lossCycleRemaining)} no ciclo`;
+                document.getElementById('proj-loss-next-stake').textContent = m.nextStakeAfterLoss > 0
+                    ? `Próx. tentativa: ${formatBRL(m.nextStakeAfterLoss)}`
+                    : 'Aciona trava de 3 perdas (reset seguro)';
+            } else {
+                const bankAfterLoss = Math.max(0, m.currentBank - m.suggestedStake);
+                document.getElementById('proj-loss-cycle-rem').textContent = `Banca vai p/ ${formatBRL(bankAfterLoss)}`;
+                document.getElementById('proj-loss-next-stake').textContent = `Próx. mão base: ${formatBRL(m.nextStakeAfterLoss)}`;
+            }
+        }
+
+        function renderProjectionRoadmap(m) {
+            document.getElementById('roadmap-range-lbl').textContent = `${formatBRL(state.initialBank)} → ${formatBRL(state.targetBank)}`;
+            document.getElementById('roadmap-active-summary').textContent = `Degrau Atual: Fase ${m.activePhase.num} • Entrada Ideal: ${formatBRL(m.activePhase.baseEntry)}`;
+
+            const grid = document.getElementById('projection-roadmap-grid');
+            grid.innerHTML = m.phases.map(phase => {
+                let cardStyle = 'bg-slate-950/80 border-slate-800 opacity-85';
+                let badgeHtml = `<span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-slate-800 text-slate-400">Próxima Etapa</span>`;
+
+                if (phase.isCompleted) {
+                    cardStyle = 'bg-emerald-950/20 border-emerald-500/30';
+                    badgeHtml = `<span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Concluída ✓</span>`;
+                } else if (phase.isCurrent) {
+                    cardStyle = 'bg-indigo-950/30 border-2 border-indigo-500/60 shadow-lg shadow-indigo-950/40';
+                    badgeHtml = `<span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-indigo-500 text-white">Você Está Aqui</span>`;
+                }
+
+                const canApplyPhaseCap = phase.isCurrent && Math.abs(state.cycleCapital - phase.cycleCap) >= 1 && state.cycleEvents.length === 0;
+
+                return `
+                    <div class="rounded-2xl p-4 border ${cardStyle} flex flex-col justify-between gap-3 transition-all">
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="text-xs font-bold text-slate-200">${phase.name}</span>
+                                ${badgeHtml}
+                            </div>
+                            <div class="text-sm font-mono font-bold text-white">
+                                ${formatBRL(phase.minBank)} <span class="text-slate-500">→</span> ${formatBRL(phase.maxBank)}
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-xs font-mono">
+                            <div>
+                                <span class="block text-[10px] font-sans text-slate-400">Ciclo / Entrada Base</span>
+                                <span class="text-emerald-400 font-bold">${formatBRL(phase.cycleCap)} / ${formatBRL(phase.baseEntry)}</span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-sans text-slate-400">Lucro / Ciclo (~Meta)</span>
+                                <span class="text-slate-200 font-semibold">+${formatBRL(phase.cycleProfit)} (~${phase.cyclesNeeded}x)</span>
+                            </div>
+                        </div>
+
+                        ${canApplyPhaseCap ? `
+                            <button type="button" onclick="applyPhaseCapital(${phase.cycleCap})" class="w-full py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors cursor-pointer">
+                                Ajustar Ciclo para ${formatBRL(phase.cycleCap)}
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function applyPhaseCapital(newCap) {
+            state.cycleCapital = newCap;
+            state.manualStakeOverride = null;
+            saveState();
+            renderAll(true);
+            showToast('Escala da Fase Aplicada', `Capital do ciclo ajustado para ${formatBRL(newCap)} e entrada recalculada.`, 'win');
+        }
+
+        function updateStakePreview(metrics = null) {
+            const m = metrics || getDerivedMetrics();
+            const stakeVal = Math.max(0, parseFloat(document.getElementById('input-stake').value) || 0);
+            const payoutVal = Math.max(1, parseFloat(document.getElementById('input-payout').value) || state.defaultPayout);
+
+            const estProfit = stakeVal * (payoutVal / 100);
+            document.getElementById('preview-profit').textContent = formatSignedBRL(estProfit);
+            document.getElementById('btn-win-sub').textContent = formatSignedBRL(estProfit);
+            document.getElementById('btn-loss-sub').textContent = `-${formatBRL(stakeVal)}`;
+
+            const bankPct = m.currentBank > 0 ? (stakeVal / m.currentBank) * 100 : 0;
+            document.getElementById('stake-bank-pct').textContent = `${bankPct.toFixed(2)}% da banca`;
+
+            const indicator = document.getElementById('stake-mode-indicator').firstElementChild;
+            const isSynced = Math.abs(stakeVal - m.suggestedStake) < 0.02;
+            if (isSynced) {
+                indicator.className = 'text-emerald-400 flex items-center gap-1';
+                indicator.innerHTML = `<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Sincronizado com sugestão Masaniello`;
+            } else {
+                indicator.className = 'text-amber-400 flex items-center gap-1';
+                indicator.innerHTML = `<i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Valor manual personalizado`;
+            }
+            lucide.createIcons();
+        }
+
+        function renderCycleSlots(m) {
+            document.getElementById('map-cycle-cap').textContent = formatBRL(state.cycleCapital);
+            const grid = document.getElementById('cycle-slots-grid');
+            grid.innerHTML = '';
+
+            for (let i = 0; i < 5; i++) {
+                const ev = state.cycleEvents[i];
+                const isNext = !ev && i === state.cycleEvents.length && !state.cycleLocked;
+                const slot = document.createElement('div');
+
+                if (ev) {
+                    if (ev.result === 'WIN') {
+                        slot.className = 'rounded-xl p-2.5 bg-emerald-500/15 border border-emerald-500/40 text-center';
+                        slot.innerHTML = `
+                            <span class="block text-[10px] font-mono text-emerald-300/80">#${i + 1} WIN</span>
+                            <span class="block text-xs sm:text-sm font-bold font-mono text-emerald-400 mt-0.5">+${ev.pnl.toFixed(2)}</span>
+                        `;
+                    } else {
+                        slot.className = 'rounded-xl p-2.5 bg-rose-500/15 border border-rose-500/40 text-center';
+                        slot.innerHTML = `
+                            <span class="block text-[10px] font-mono text-rose-300/80">#${i + 1} LOSS</span>
+                            <span class="block text-xs sm:text-sm font-bold font-mono text-rose-400 mt-0.5">-${ev.stake.toFixed(2)}</span>
+                        `;
+                    }
+                } else if (isNext) {
+                    slot.className = 'rounded-xl p-2.5 bg-indigo-500/15 border-2 border-indigo-400/60 text-center animate-pulse';
+                    slot.innerHTML = `
+                        <span class="block text-[10px] font-mono font-bold text-indigo-300">#${i + 1} ATUAL</span>
+                        <span class="block text-xs sm:text-sm font-bold font-mono text-white mt-0.5">R$ ${m.suggestedStake.toFixed(2)}</span>
+                    `;
+                } else {
+                    slot.className = 'rounded-xl p-2.5 bg-slate-950/70 border border-slate-800/80 text-center opacity-50';
+                    slot.innerHTML = `
+                        <span class="block text-[10px] font-mono text-slate-500">Chance ${i + 1}</span>
+                        <span class="block text-xs font-mono text-slate-600 mt-0.5">—</span>
+                    `;
+                }
+                grid.appendChild(slot);
+            }
+        }
+
+        function checkEscalationSuggestion(m) {
+            const pill = document.getElementById('escalation-pill');
+            const btnText = document.getElementById('escalation-btn-text');
+            const btn = document.getElementById('btn-apply-escalation');
+
+            let recommendedCap = null;
+            if (m.currentBank >= 408 && state.cycleCapital < 40) {
+                recommendedCap = 40.00;
+            } else if (m.currentBank >= 320 && state.cycleCapital < 32) {
+                recommendedCap = 32.00;
+            }
+
+            if (recommendedCap && state.cycleEvents.length === 0) {
+                btnText.textContent = `Escalonar Ciclo para ${formatBRL(recommendedCap)}`;
+                btn.onclick = () => {
+                    state.cycleCapital = recommendedCap;
+                    state.manualStakeOverride = null;
+                    saveState();
+                    renderAll(true);
+                    showToast('Ciclo Escalonado!', `Capital do ciclo atualizado para ${formatBRL(recommendedCap)} conforme seu crescimento de banca.`, 'win');
+                };
+                pill.classList.remove('hidden');
+            } else {
+                pill.classList.add('hidden');
+            }
+        }
+
+        function renderHistoryTable(m) {
+            const tbody = document.getElementById('history-table-body');
+            const netEl = document.getElementById('table-net-profit');
+            netEl.textContent = formatSignedBRL(m.totalNetPnL);
+            netEl.className = m.totalNetPnL > 0 ? 'text-emerald-400' : m.totalNetPnL < 0 ? 'text-rose-400' : 'text-slate-300';
+
+            if (state.history.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="py-10 px-4 text-center text-slate-500 text-sm">
+                            <div class="flex flex-col items-center justify-center gap-2">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-slate-700"></i>
+                                <p>Nenhuma operação registrada ainda. Clique em <strong>WIN</strong> ou <strong>LOSS</strong> acima para iniciar.</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            // Exibe da operação mais recente para a mais antiga
+            const reversed = [...state.history].reverse();
+            tbody.innerHTML = reversed.map(op => {
+                const isWin = op.result === 'WIN';
+                const badgeClass = isWin
+                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                    : 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+                const pnlClass = isWin ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold';
+
+                return `
+                    <tr class="hover:bg-slate-800/40 transition-colors">
+                        <td class="py-3 px-4 font-mono text-xs text-slate-400">#${op.id}</td>
+                        <td class="py-3 px-4 font-mono text-xs text-slate-300">Ciclo #${op.cycle}</td>
+                        <td class="py-3 px-4 font-mono text-xs text-slate-400">${op.time}</td>
+                        <td class="py-3 px-4 font-mono text-slate-200">${formatBRL(op.stake)}</td>
+                        <td class="py-3 px-4 font-mono text-xs text-slate-400">${op.payout}%</td>
+                        <td class="py-3 px-4">
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${badgeClass}">
+                                ${op.result}
+                            </span>
+                        </td>
+                        <td class="py-3 px-4 font-mono ${pnlClass}">${formatSignedBRL(op.pnl)}</td>
+                        <td class="py-3 px-4 font-mono font-bold text-slate-100 text-right">${formatBRL(op.resultingBank)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderBankChart() {
+            const ctx = document.getElementById('bankChart').getContext('2d');
+            const labels = ['Início', ...state.history.map(op => `#${op.id}`)];
+            const bankPoints = [state.initialBank, ...state.history.map(op => op.resultingBank)];
+            const targetPoints = labels.map(() => state.targetBank);
+
+            if (bankChartInstance) {
+                bankChartInstance.data.labels = labels;
+                bankChartInstance.data.datasets[0].data = bankPoints;
+                bankChartInstance.data.datasets[1].data = targetPoints;
+                bankChartInstance.update();
+                return;
+            }
+
+            const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+            gradient.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
+            gradient.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
+
+            bankChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Banca (R$)',
+                            data: bankPoints,
+                            borderColor: '#10b981',
+                            backgroundColor: gradient,
+                            borderWidth: 2.5,
+                            pointBackgroundColor: '#10b981',
+                            pointBorderColor: '#0f172a',
+                            pointBorderWidth: 2,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            fill: true,
+                            tension: 0.25
+                        },
+                        {
+                            label: 'Meta (R$)',
+                            data: targetPoints,
+                            borderColor: '#818cf8',
+                            borderWidth: 1.5,
+                            borderDash: [6, 6],
+                            pointRadius: 0,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            titleColor: '#94a3b8',
+                            bodyColor: '#f8fafc',
+                            borderColor: '#334155',
+                            borderWidth: 1,
+                            padding: 10,
+                            callbacks: {
+                                label: function(context) {
+                                    return `${context.dataset.label}: ${formatBRL(context.parsed.y)}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(51, 65, 85, 0.25)' },
+                            ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 11 } }
+                        },
+                        y: {
+                            grid: { color: 'rgba(51, 65, 85, 0.25)' },
+                            ticks: {
+                                color: '#64748b',
+                                font: { family: 'JetBrains Mono', size: 11 },
+                                callback: (val) => 'R$ ' + val
+                            }
+                        }
+                    }
+                }
+            });
+        }
+            // Botão Usar Sugestão Masaniello / Projeção
+            const syncToProjection = () => {
+                state.manualStakeOverride = null;
+                const m = getDerivedMetrics();
+                document.getElementById('input-stake').value = m.suggestedStake.toFixed(2);
+                updateStakePreview(m);
+                showToast('Sugestão Aplicada', `Valor da entrada sincronizado em ${formatBRL(m.suggestedStake)} conforme alvo da projeção.`, 'info');
+            };
+
+            document.getElementById('btn-use-suggestion').addEventListener('click', syncToProjection);
+            document.getElementById('btn-apply-projection-hero').addEventListener('click', syncToProjection);
+
+            // Seletor de Modo de Projeção
+            document.querySelectorAll('.proj-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const selectedMode = btn.getAttribute('data-mode');
+                    state.projectionMode = selectedMode;
+                    state.manualStakeOverride = null;
+                    saveState();
+                    renderAll(true);
+                });
+            });
+
+            // Input manual do valor da entrada
+            document.getElementById('input-stake').addEventListener('input', (e) => {
+                state.manualStakeOverride = parseFloat(e.target.value) || 0;
+                updateStakePreview();
+            });
+
+            // Input do Payout
+            document.getElementById('input-payout').addEventListener('input', () => {
+                renderAll(state.manualStakeOverride === null);
+            });
+
+            // Novo ciclo limpo quando travado
+            document.getElementById('btn-start-fresh-cycle').addEventListener('click', () => startNextCycle(true));
+
+            // Desfazer
+            document.getElementById('btn-undo').addEventListener('click', undoLastOperation);
+
+            // Modal de Reset
+            const confirmModal = document.getElementById('confirm-modal');
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                confirmModal.classList.remove('hidden');
+                confirmModal.classList.add('flex');
+            });
+            document.getElementById('modal-cancel').addEventListener('click', () => {
+                confirmModal.classList.add('hidden');
+                confirmModal.classList.remove('flex');
+            });
+            document.getElementById('modal-confirm').addEventListener('click', () => {
+                confirmModal.classList.add('hidden');
+                confirmModal.classList.remove('flex');
+                resetSession();
+            });
+
+            // Modal de Parâmetros
+            const settingsModal = document.getElementById('settings-modal');
+            document.getElementById('btn-open-settings').addEventListener('click', () => {
+                document.getElementById('cfg-initial-bank').value = state.initialBank;
+                document.getElementById('cfg-target-bank').value = state.targetBank;
+                document.getElementById('cfg-cycle-capital').value = state.cycleCapital;
+                document.getElementById('cfg-default-payout').value = state.defaultPayout;
+                settingsModal.classList.remove('hidden');
+                settingsModal.classList.add('flex');
+            });
+
+            const closeSettings = () => {
+                settingsModal.classList.add('hidden');
+                settingsModal.classList.remove('flex');
+            };
+            document.getElementById('close-settings').addEventListener('click', closeSettings);
+            document.getElementById('cancel-settings').addEventListener('click', closeSettings);
+
+            document.getElementById('settings-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                state.initialBank = Math.max(1, parseFloat(document.getElementById('cfg-initial-bank').value) || 255);
+                state.targetBank = Math.max(state.initialBank + 1, parseFloat(document.getElementById('cfg-target-bank').value) || 500);
+                state.cycleCapital = Math.max(1, parseFloat(document.getElementById('cfg-cycle-capital').value) || 25);
+                state.defaultPayout = Math.max(1, Math.min(100, parseFloat(document.getElementById('cfg-default-payout').value) || 85));
+
+                document.getElementById('input-payout').value = state.defaultPayout;
+                state.manualStakeOverride = null;
+
+                saveState();
+                closeSettings();
+                renderAll(true);
+                showToast('Parâmetros Atualizados', 'Os valores da banca, meta e ciclo Masaniello foram aplicados.', 'info');
+            });
+
+            // Renderização inicial
+            renderAll(true);
+        });
+    </script>
+</body>
+</html>

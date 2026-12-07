@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestão de Banca Masaniello | Terminal Day Trading</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js para Gráfico de Evolução -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            900: '#0f172a',
+                            950: '#090e1a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Notificações / Toasts Flutuantes -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-3 max-w-md w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Modal de Confirmação Customizado (Sem alert/confirm nativo) -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div class="flex items-center gap-3 text-amber-400 mb-3">
+                <div class="p-2.5 bg-amber-500/10 rounded-xl border border-amber-500/20">
+                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                </div>
+                <h3 id="modal-title" class="text-lg font-bold text-slate-100">Confirmar Ação</h3>
+            </div>
+            <p id="modal-message" class="text-sm text-slate-300 leading-relaxed mb-6">
+                Tem certeza que deseja resetar toda a sessão? Todos os registros e histórico serão apagados.
+            </p>
+            <div class="flex items-center justify-end gap-3">
+                <button id="modal-cancel" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition-colors">
+                    Cancelar
+                </button>
+                <button id="modal-confirm" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold shadow-lg shadow-rose-600/20 transition-colors">
+                    Sim, Resetar Sessão
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Configurações dos Parâmetros -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-4 mb-5">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 bg-indigo-500/10 rounded-xl border border-indigo-500/20 text-indigo-400">
+                        <i data-lucide="sliders" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-100">Parâmetros da Gestão Masaniello</h3>
+                        <p class="text-xs text-slate-400">Configure banca base, meta e capital do ciclo (2 de 5)</p>
+                    </div>
+                </div>
+                <button id="close-settings" class="p-2 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="settings-form" class="space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Banca Inicial (R$)</label>
+                        <input type="number" step="0.01" min="1" id="cfg-initial-bank" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Meta da Banca (R$)</label>
+                        <input type="number" step="0.01" min="1" id="cfg-target-bank" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Capital do Ciclo (R$)</label>
+                        <input type="number" step="0.01" min="1" id="cfg-cycle-capital" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Payout Padrão (%)</label>
+                        <input type="number" step="0.1" min="1" max="100" id="cfg-default-payout" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-400 space-y-1">
+                    <p class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i data-lucide="info" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        Plano de Escalonamento Sugerido até a Meta:
+                    </p>
+                    <div id="plan-phases-list" class="space-y-1">
+                        <!-- Preenchido dinamicamente pelo JS -->
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" id="cancel-settings" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium transition-colors">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-lg shadow-emerald-600/20 transition-colors">
+                        Aplicar Parâmetros
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Cabeçalho Principal -->
+    <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                    <i data-lucide="candlestick-chart" class="w-5 h-5 text-slate-950 stroke-[2.5]"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-100">Gestão Masaniello Pro</h1>
+                        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            Ciclo 2 de 5
+                        </span>
+                        <span id="db-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20" title="Banco de dados local SQLite">
+                            <span id="db-badge-dot" class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+                            <span id="db-badge-text">SQLite Local</span>
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400">Alavancagem Controlada &amp; Trava em 3 Perdas</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button id="btn-export-csv" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium transition-all" title="Exportar histórico em CSV">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i>
+                    <span class="hidden lg:inline">CSV</span>
+                </button>
+                <button id="btn-backup" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium transition-all" title="Baixar backup JSON do banco local">
+                    <i data-lucide="database-backup" class="w-4 h-4 text-sky-400"></i>
+                    <span class="hidden lg:inline">Backup</span>
+                </button>
+                <button id="btn-open-settings" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium transition-all">
+                    <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
+                    <span class="hidden md:inline">Parâmetros</span>
+                </button>
+                <button id="btn-undo" disabled class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium transition-all" title="Desfazer última operação">
+                    <i data-lucide="undo-2" class="w-4 h-4 text-amber-400"></i>
+                    <span class="hidden sm:inline">Desfazer</span>
+                </button>
+                <button id="btn-reset" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs sm:text-sm font-medium transition-all" title="Resetar sessão">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Resetar</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Banner Dinâmico de Alerta / Escalonamento / Trava de Segurança -->
+        <div id="status-banner" class="hidden rounded-2xl p-4 border transition-all"></div>
+
+        <!-- 1. Painel Superior de Métricas (KPIs) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- KPI 1: Banca Atual -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Banca Atual</span>
+                    <div class="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+                        <i data-lucide="wallet" class="w-4 h-4"></i>
+                    </div>
+                </div>
+                <div id="kpi-current-bank" class="text-2xl sm:text-3xl font-extrabold font-mono text-white tracking-tight">
+                    R$ 255,00
+                </div>
+                <div class="mt-2.5 flex items-center gap-2 text-xs">
+                    <span id="kpi-bank-diff-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold bg-slate-800 text-slate-300">
+                        0,00%
+                    </span>
+                    <span id="kpi-bank-diff-val" class="text-slate-400 font-mono">
+                        R$ 0,00 desde o início
+                    </span>
+                </div>
+            </div>
+
+            <!-- KPI 2: Progresso até a Meta -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Progresso até a Meta</span>
+                    <span id="kpi-goal-target" class="text-xs font-mono font-semibold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">
+                        Meta: R$ 500,00
+                    </span>
+                </div>
+                <div class="flex items-baseline justify-between">
+                    <span id="kpi-goal-percent" class="text-2xl font-extrabold font-mono text-slate-100">0,0%</span>
+                    <span id="kpi-goal-remaining" class="text-xs font-mono text-slate-400">Faltam R$ 245,00</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden mt-3 border border-slate-800">
+                    <div id="kpi-goal-bar" class="h-full bg-gradient-to-r from-indigo-500 via-teal-400 to-emerald-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <div class="mt-2 flex justify-between text-[11px] font-mono text-slate-500">
+                    <span id="kpi-initial-label">Início: R$ 255,00</span>
+                    <span id="kpi-goal-label">Alvo: R$ 500,00</span>
+                </div>
+            </div>
+
+            <!-- KPI 3: Placar Geral -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Placar &amp; Assertividade</span>
+                    <div class="p-2 rounded-lg bg-sky-500/10 text-sky-400">
+                        <i data-lucide="target" class="w-4 h-4"></i>
+                    </div>
+                </div>
+                <div class="flex items-baseline gap-3">
+                    <div class="text-2xl font-extrabold font-mono">
+                        <span id="kpi-wins" class="text-emerald-400">0</span>
+                        <span class="text-slate-600 text-lg mx-0.5">W</span>
+                        <span class="text-slate-600 text-base">×</span>
+                        <span id="kpi-losses" class="text-rose-400">0</span>
+                        <span class="text-slate-600 text-lg ml-0.5">L</span>
+                    </div>
+                    <span id="kpi-winrate" class="text-sm font-mono font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
+                        0.0%
+                    </span>
+                </div>
+                <p id="kpi-total-ops" class="mt-2.5 text-xs text-slate-400">
+                    Nenhuma operação registrada na sessão
+                </p>
+            </div>
+
+            <!-- KPI 4: Status do Ciclo Masaniello Atual -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+                <div class="flex items-center justify-between mb-2">
+                    <span id="kpi-cycle-title" class="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                        Ciclo #1 (2 de 5)
+                    </span>
+                    <span id="kpi-cycle-target-profit" class="text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md">
+                        Meta: +R$ 13,50
+                    </span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 mt-1">
+                    <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2">
+                        <span class="block text-[10px] uppercase text-slate-400">Vitórias</span>
+                        <span id="kpi-cycle-wins" class="text-base font-bold font-mono text-emerald-400">0 / 2</span>
+                    </div>
+                    <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2">
+                        <span class="block text-[10px] uppercase text-slate-400">Perdas (Trava)</span>
+                        <span id="kpi-cycle-losses" class="text-base font-bold font-mono text-rose-400">0 / 3</span>
+                    </div>
+                </div>
+                <div class="mt-2.5 flex items-center justify-between text-xs font-mono">
+                    <span class="text-slate-400">Saldo Ciclo:</span>
+                    <span id="kpi-cycle-balance" class="font-semibold text-slate-200">R$ 25,00 / R$ 25,00</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- NOVO: Card de Destaque "Sugestão da Próxima Entrada (Alvo da Projeção)" -->
+        <section id="projection-highlight-card" class="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/40 border-2 border-emerald-500/35 rounded-2xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <!-- Bloco Principal: Valor Sugerido + Seletor de Modo -->
+                <div class="space-y-2.5 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                            Sugestão da Próxima Entrada (Alvo da Projeção)
+                        </span>
+                        <span id="proj-phase-badge" class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                            Fase 1 de 3 • Escala Base
+                        </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-baseline gap-4">
+                        <div id="proj-suggested-value" class="text-3xl sm:text-4xl font-extrabold font-mono text-emerald-400 tracking-tight">
+                            R$ 7,25
+                        </div>
+                        <button type="button" id="btn-apply-projection-hero" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition-all cursor-pointer">
+                            <i data-lucide="check-circle" class="w-4 h-4"></i>
+                            Aplicar Sugestão da Projeção
+                        </button>
+                    </div>
+
+                    <!-- Seletor de Modo de Projeção -->
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        <span class="text-xs text-slate-400 font-medium">Modelo de Projeção:</span>
+                        <div class="inline-flex flex-wrap rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1" id="projection-mode-selector">
+                            <button type="button" data-mode="masaniello" class="proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                Masaniello Conservador 2/5
+                            </button>
+                            <button type="button" data-mode="soros1" class="proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200">
+                                Alavancagem Soros Nível 1
+                            </button>
+                            <button type="button" data-mode="proportional" class="proj-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200">
+                                Mão Proporcional ao Alvo (2,85%)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grid de Impacto & Distância até a Meta -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-[56%]">
+                    <!-- Box 1: Distância & Ciclos Restantes -->
+                    <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                            <i data-lucide="flag" class="w-3.5 h-3.5 text-indigo-400"></i>
+                            Distância para Meta
+                        </span>
+                        <div id="proj-missing-amount" class="text-base sm:text-lg font-bold font-mono text-white mt-1">
+                            Faltam R$ 245,00
+                        </div>
+                        <p id="proj-cycles-left" class="text-[11px] text-indigo-300 font-mono mt-1">
+                            ~18 ciclos completos (ou 41 wins)
+                        </p>
+                    </div>
+
+                    <!-- Box 2: Cenário se der WIN -->
+                    <div class="bg-emerald-950/25 border border-emerald-500/25 rounded-xl p-3.5 flex flex-col justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90 flex items-center gap-1">
+                            <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-400"></i>
+                            Cenário se der WIN
+                        </span>
+                        <div id="proj-win-net" class="text-base sm:text-lg font-bold font-mono text-emerald-400 mt-1">
+                            +R$ 6,16 líquido
+                        </div>
+                        <p id="proj-win-bank" class="text-[11px] text-emerald-200/85 font-mono mt-1">
+                            Banca: R$ 261,16 (2,5% da meta)
+                        </p>
+                    </div>
+
+                    <!-- Box 3: Cenário se der LOSS -->
+                    <div class="bg-rose-950/25 border border-rose-500/25 rounded-xl p-3.5 flex flex-col justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-rose-300/90 flex items-center gap-1">
+                            <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400"></i>
+                            Impacto se der LOSS
+                        </span>
+                        <div id="proj-loss-cycle-rem" class="text-base sm:text-lg font-bold font-mono text-rose-400 mt-1">
+                            Resta R$ 17,75 no ciclo
+                        </div>
+                        <p id="proj-loss-next-stake" class="text-[11px] text-rose-200/85 font-mono mt-1">
+                            Próx. tentativa: R$ 7,58
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2 & 3. Área de Operação Rápida + Painel Inteligente Masaniello -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Coluna Esquerda (5 cols): Operação Rápida -->
+            <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-5">
+                        <div class="flex items-center gap-2.5">
+                            <div class="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                                <i data-lucide="zap" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-base font-bold text-slate-100">Nova Operação</h2>
+                                <p class="text-xs text-slate-400">Sincronizada ao alvo da projeção</p>
+                            </div>
+                        </div>
+                        <span id="op-attempt-badge" class="text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+                            Tentativa 1/5
+                        </span>
+                    </div>
+
+                    <!-- Campo Valor da Entrada -->
+                    <div class="space-y-4">
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label for="input-stake" class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                                    Valor da Entrada (R$)
+                                </label>
+                                <button type="button" id="btn-use-suggestion" class="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 px-2.5 py-1 rounded-lg transition-colors cursor-pointer">
+                                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                    <span>Aplicar Sugestão (<span id="lbl-suggestion-inline">R$ 7,25</span>)</span>
+                                </button>
+                            </div>
+                            <div class="relative">
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold text-lg">R$</span>
+                                <input type="number" id="input-stake" step="0.01" min="0.50" value="7.25"
+                                    class="w-full bg-slate-950 border-2 border-slate-700 focus:border-emerald-500 rounded-2xl pl-12 pr-4 py-3.5 text-2xl font-bold font-mono text-white focus:outline-none transition-colors">
+                            </div>
+                            <div id="stake-mode-indicator" class="mt-1.5 flex items-center justify-between text-xs">
+                                <span class="text-emerald-400 flex items-center gap-1">
+                                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                                    Sincronizado com alvo da projeção
+                                </span>
+                                <span id="stake-bank-pct" class="font-mono text-slate-400">2,84% da banca</span>
+                            </div>
+                        </div>
+
+                        <!-- Payout e Preview de Retorno -->
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3">
+                                <label for="input-payout" class="block text-[11px] font-medium text-slate-400 mb-1">
+                                    Payout Corretora (%)
+                                </label>
+                                <div class="relative flex items-center">
+                                    <input type="number" id="input-payout" step="1" min="1" max="100" value="85"
+                                        class="w-full bg-transparent text-lg font-bold font-mono text-slate-100 focus:outline-none pr-6">
+                                    <span class="text-slate-500 font-mono font-bold text-sm">%</span>
+                                </div>
+                            </div>
+
+                            <div class="bg-emerald-950/25 border border-emerald-500/20 rounded-xl p-3">
+                                <span class="block text-[11px] font-medium text-emerald-300/80 mb-1">
+                                    Lucro Estimado (WIN)
+                                </span>
+                                <div id="preview-profit" class="text-lg font-bold font-mono text-emerald-400">
+                                    +R$ 6,16
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Botões WIN / LOSS -->
+                <div class="mt-6 pt-5 border-t border-slate-800/80">
+                    <div id="cycle-locked-overlay" class="hidden mb-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center justify-between gap-2">
+                        <span>Trava de 3 perdas atingida neste ciclo.</span>
+                        <button type="button" id="btn-start-fresh-cycle" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition-colors">
+                            Novo Ciclo Limpo
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3.5">
+                        <button type="button" id="btn-win" class="group relative flex flex-col items-center justify-center py-4 px-4 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 active:scale-[0.98] text-slate-950 font-extrabold shadow-lg shadow-emerald-600/25 transition-all cursor-pointer">
+                            <div class="flex items-center gap-2 text-lg tracking-wide">
+                                <i data-lucide="trending-up" class="w-6 h-6 stroke-[2.75]"></i>
+                                <span>WIN</span>
+                            </div>
+                            <span id="btn-win-sub" class="text-[11px] font-mono font-bold text-emerald-950/80 mt-0.5">
+                                +R$ 6,16
+                            </span>
+                        </button>
+
+                        <button type="button" id="btn-loss" class="group relative flex flex-col items-center justify-center py-4 px-4 rounded-2xl bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 active:scale-[0.98] text-white font-extrabold shadow-lg shadow-rose-600/25 transition-all cursor-pointer">
+                            <div class="flex items-center gap-2 text-lg tracking-wide">
+                                <i data-lucide="trending-down" class="w-6 h-6 stroke-[2.75]"></i>
+                                <span>LOSS</span>
+                            </div>
+                            <span id="btn-loss-sub" class="text-[11px] font-mono font-semibold text-rose-100/90 mt-0.5">
+                                -R$ 7,25
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Coluna Direita (7 cols): Gráfico de Evolução + Mapa do Ciclo Masaniello -->
+            <div class="lg:col-span-7 flex flex-col gap-6">
+                <!-- Gráfico de Evolução da Banca -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex-1 flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                                <i data-lucide="line-chart" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-sm font-bold text-slate-100">Curva de Evolução da Banca</h2>
+                                <p class="text-xs text-slate-400">Crescimento operação a operação vs. Meta</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-4 text-xs">
+                            <span class="flex items-center gap-1.5 text-slate-300">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                                Banca (R$)
+                            </span>
+                            <span class="flex items-center gap-1.5 text-slate-400">
+                                <span class="w-3 h-0.5 border-t-2 border-dashed border-indigo-400"></span>
+                                Meta
+                            </span>
+                        </div>
+                    </div>
+                    <div class="relative w-full h-56 sm:h-64">
+                        <canvas id="bankChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Mapa Visual do Ciclo Atual (5 Slots) -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+                                Mapa do Ciclo Masaniello (Meta: 2 Acertos em 5 Chances)
+                            </h3>
+                            <p class="text-xs text-slate-400 mt-0.5">
+                                Risco travado em <span id="map-cycle-cap" class="font-mono text-slate-200">R$ 25,00</span> • Trava automática após 3 derrotas no ciclo
+                            </p>
+                        </div>
+                        <div id="escalation-pill" class="hidden">
+                            <button type="button" id="btn-apply-escalation" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/25 transition-all">
+                                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                                <span id="escalation-btn-text">Escalonar Ciclo para R$ 32,00</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 5 Slots Visuais das Tentativas do Ciclo -->
+                    <div id="cycle-slots-grid" class="grid grid-cols-5 gap-2.5">
+                        <!-- Renderizado dinamicamente via JS -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Roadmap / Tabela de Projeção da Banca até a Meta -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                        <i data-lucide="map" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-100">Roadmap de Projeção da Banca até a Meta</h2>
+                        <p class="text-xs text-slate-400">Escalonamento progressivo em 3 fases de <span id="roadmap-range-lbl" class="font-mono text-slate-200">R$ 255,00 → R$ 500,00</span> sem elevar o risco percentual</p>
+                    </div>
+                </div>
+                <span id="roadmap-active-summary" class="text-xs font-mono font-semibold px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                    Degrau Atual: Fase 1
+                </span>
+            </div>
+
+            <div id="projection-roadmap-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- Preenchido dinamicamente via JS com as 3 fases da projeção -->
+            </div>
+        </section>
+
+        <!-- 5. Histórico Detalhado de Operações -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+            <div class="p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-slate-800 text-slate-300">
+                        <i data-lucide="history" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-100">Histórico Detalhado de Operações</h2>
+                        <p class="text-xs text-slate-400">Registro salvo automaticamente no banco SQLite local (<span class="font-mono">data/masaniello.db</span>)</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 text-xs font-mono">
+                    <span class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                        Lucro Líquido: <strong id="table-net-profit" class="text-emerald-400">R$ 0,00</strong>
+                    </span>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-800/80 bg-slate-950/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            <th class="py-3.5 px-4"># Op</th>
+                            <th class="py-3.5 px-4">Ciclo</th>
+                            <th class="py-3.5 px-4">Horário</th>
+                            <th class="py-3.5 px-4">Entrada</th>
+                            <th class="py-3.5 px-4">Payout</th>
+                            <th class="py-3.5 px-4">Resultado</th>
+                            <th class="py-3.5 px-4">Lucro / Prejuízo</th>
+                            <th class="py-3.5 px-4 text-right">Banca Resultante</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-table-body" class="divide-y divide-slate-800/60 text-sm">
+                        <!-- Preenchido via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+        <script type="module" src="/src/main.js"></script>
+</body>
+</html>

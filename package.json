@@ -1,0 +1,22 @@
+{
+  "name": "gestao-banca-masaniello",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Painel de Gestão de Banca Masaniello - Vite + API local com SQLite",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c yellow,cyan \"npm:server\" \"vite\"",
+    "server": "node server/index.js",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server/index.js",
+    "db:info": "node server/db-info.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "vite": "^5.4.11"
+  }
+}
