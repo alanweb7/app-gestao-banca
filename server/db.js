@@ -43,6 +43,38 @@ CREATE TABLE IF NOT EXISTS app_meta (
 CREATE INDEX IF NOT EXISTS idx_operations_cycle ON operations(cycle);
 `;
 
+/**
+ * Migrações leves (SQLite não tem ADD COLUMN IF NOT EXISTS).
+ * Banco criado em versões anteriores ganha as colunas de auditoria.
+ */
+const MIGRATIONS = {
+    settings: [
+        ['daily_stop_limit', 'INTEGER DEFAULT 3'],
+        ['daily_stop_date', 'TEXT'],
+        ['daily_stop_base', 'INTEGER DEFAULT 0']
+    ],
+    operations: [
+        ['timestamp', 'TEXT'],            // YYYY-MM-DDTHH:MM:SS (auditoria + stop diário)
+        ['asset', 'TEXT DEFAULT \'\''],   // ativo operado (WIN, WDO, PETR4…)
+        ['timeframe', 'TEXT DEFAULT \'\''],// timeframe do setup (M1, M5…)
+        ['setup', 'TEXT DEFAULT \'\''],    // setup/sinal disparador
+        ['mode', 'TEXT DEFAULT \'\''],     // modoGestao: masaniello | soros1 | proportional
+        ['cycle_status', 'TEXT DEFAULT \'\''] // status do ciclo após a operação
+    ]
+};
+
+async function applyMigrations(driver) {
+    for (const [table, columns] of Object.entries(MIGRATIONS)) {
+        const rows = await driver.all(`PRAGMA table_info(${table})`);
+        const existing = new Set(rows.map(r => r.name));
+        for (const [name, type] of columns) {
+            if (!existing.has(name)) {
+                await driver.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+            }
+        }
+    }
+}
+
 const DEFAULT_SETTINGS = {
     initialBank: 255.0,
     targetBank: 500.0,
@@ -51,7 +83,10 @@ const DEFAULT_SETTINGS = {
     projectionMode: 'masaniello',
     currentCycleNumber: 1,
     cycleLocked: 0,
-    manualStakeOverride: null
+    manualStakeOverride: null,
+    dailyStopLimit: 3,
+    dailyStopDate: null,
+    dailyStopBase: 0
 };
 
 let readyPromise = null;
@@ -62,6 +97,7 @@ function init() {
         readyPromise = (async () => {
             const driver = await getDriver();
             await driver.exec(DDL);
+            await applyMigrations(driver);
             await driver.run(
                 `INSERT OR IGNORE INTO settings (id, initial_bank, target_bank, default_payout, cycle_capital,
                                                  projection_mode, current_cycle_number, cycle_locked, manual_stake_override)
@@ -104,7 +140,10 @@ async function getSettings() {
         projectionMode: row.projection_mode,
         currentCycleNumber: row.current_cycle_number,
         cycleLocked: row.cycle_locked,
-        manualStakeOverride: row.manual_stake_override
+        manualStakeOverride: row.manual_stake_override,
+        dailyStopLimit: Number(row.daily_stop_limit) || DEFAULT_SETTINGS.dailyStopLimit,
+        dailyStopDate: row.daily_stop_date || null,
+        dailyStopBase: Number(row.daily_stop_base) || 0
     };
 }
 
@@ -119,7 +158,13 @@ async function listOperations() {
         payout: row.payout,
         result: row.result,
         pnl: row.pnl,
-        resultingBank: row.resulting_bank
+        resultingBank: row.resulting_bank,
+        timestamp: row.timestamp || null,
+        asset: row.asset || '',
+        timeframe: row.timeframe || '',
+        setup: row.setup || '',
+        mode: row.mode || '',
+        cycleStatus: row.cycle_status || ''
     }));
 }
 
@@ -162,8 +207,9 @@ async function getInfo() {
 
 const SETTINGS_UPSERT_SQL = `
     INSERT INTO settings (id, initial_bank, target_bank, default_payout, cycle_capital,
-                          projection_mode, current_cycle_number, cycle_locked, manual_stake_override, updated_at)
-    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                          projection_mode, current_cycle_number, cycle_locked, manual_stake_override,
+                          daily_stop_limit, daily_stop_date, daily_stop_base, updated_at)
+    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET
         initial_bank = excluded.initial_bank,
         target_bank = excluded.target_bank,
@@ -173,12 +219,16 @@ const SETTINGS_UPSERT_SQL = `
         current_cycle_number = excluded.current_cycle_number,
         cycle_locked = excluded.cycle_locked,
         manual_stake_override = excluded.manual_stake_override,
+        daily_stop_limit = excluded.daily_stop_limit,
+        daily_stop_date = excluded.daily_stop_date,
+        daily_stop_base = excluded.daily_stop_base,
         updated_at = datetime('now')
 `;
 
 const OPERATION_UPSERT_SQL = `
-    INSERT INTO operations (id, cycle, time, stake, payout, result, pnl, resulting_bank, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    INSERT INTO operations (id, cycle, time, stake, payout, result, pnl, resulting_bank,
+                            timestamp, asset, timeframe, setup, mode, cycle_status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET
         cycle = excluded.cycle,
         time = excluded.time,
@@ -186,7 +236,13 @@ const OPERATION_UPSERT_SQL = `
         payout = excluded.payout,
         result = excluded.result,
         pnl = excluded.pnl,
-        resulting_bank = excluded.resulting_bank
+        resulting_bank = excluded.resulting_bank,
+        timestamp = excluded.timestamp,
+        asset = excluded.asset,
+        timeframe = excluded.timeframe,
+        setup = excluded.setup,
+        mode = excluded.mode,
+        cycle_status = excluded.cycle_status
 `;
 
 /**
@@ -206,7 +262,8 @@ async function syncState(settings, history) {
             sql: SETTINGS_UPSERT_SQL,
             args: [
                 s.initialBank, s.targetBank, s.defaultPayout, s.cycleCapital,
-                s.projectionMode, s.currentCycleNumber, s.cycleLocked, s.manualStakeOverride
+                s.projectionMode, s.currentCycleNumber, s.cycleLocked, s.manualStakeOverride,
+                s.dailyStopLimit, s.dailyStopDate, s.dailyStopBase
             ]
         });
     }
@@ -214,7 +271,10 @@ async function syncState(settings, history) {
     for (const op of ops) {
         statements.push({
             sql: OPERATION_UPSERT_SQL,
-            args: [op.id, op.cycle, op.time, op.stake, op.payout, op.result, op.pnl, op.resultingBank]
+            args: [
+                op.id, op.cycle, op.time, op.stake, op.payout, op.result, op.pnl, op.resultingBank,
+                op.timestamp, op.asset, op.timeframe, op.setup, op.mode, op.cycleStatus
+            ]
         });
     }
 
@@ -270,7 +330,10 @@ function normalizeSettings(s = {}) {
         cycleLocked: s.cycleLocked ? 1 : 0,
         manualStakeOverride: s.manualStakeOverride === null || s.manualStakeOverride === undefined
             ? null
-            : num(s.manualStakeOverride, null)
+            : num(s.manualStakeOverride, null),
+        dailyStopLimit: Math.max(1, Math.trunc(num(s.dailyStopLimit, DEFAULT_SETTINGS.dailyStopLimit))),
+        dailyStopDate: typeof s.dailyStopDate === 'string' && s.dailyStopDate ? s.dailyStopDate.slice(0, 10) : null,
+        dailyStopBase: Math.max(0, Math.trunc(num(s.dailyStopBase, 0)))
     };
 }
 
@@ -297,7 +360,13 @@ function normalizeOperation(raw) {
         payout,
         result,
         pnl,
-        resultingBank
+        resultingBank,
+        timestamp: raw.timestamp ? String(raw.timestamp).slice(0, 32) : null,
+        asset: String(raw.asset ?? raw.ativo ?? '').slice(0, 32),
+        timeframe: String(raw.timeframe ?? '').slice(0, 16),
+        setup: String(raw.setup ?? '').slice(0, 64),
+        mode: String(raw.mode ?? raw.modoGestao ?? '').slice(0, 32),
+        cycleStatus: String(raw.cycleStatus ?? raw.statusCiclo ?? '').slice(0, 64)
     };
 }
 

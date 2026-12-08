@@ -82,7 +82,11 @@ app.get('/api/backup', async (_req, res) => {
 app.get('/api/operations.csv', async (_req, res) => {
     try {
         const rows = await store.listOperations();
-        const header = ['id', 'ciclo', 'horario', 'entrada', 'payout', 'resultado', 'lucro_prejuizo', 'banca_resultante'];
+        const header = [
+            'id', 'ciclo', 'timestamp', 'horario', 'ativo', 'timeframe', 'setup',
+            'modo_gestao', 'entrada', 'payout', 'resultado', 'lucro_prejuizo',
+            'banca_resultante', 'status_ciclo'
+        ];
         const escape = (v) => {
             const s = String(v ?? '');
             return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -91,8 +95,9 @@ app.get('/api/operations.csv', async (_req, res) => {
         const csv = [
             header.join(';'),
             ...rows.map(op => [
-                op.id, op.cycle, op.time, op.stake.toFixed(2), op.payout, op.result,
-                op.pnl.toFixed(2), op.resultingBank.toFixed(2)
+                op.id, op.cycle, op.timestamp || '', op.time, op.asset, op.timeframe, op.setup,
+                op.mode, op.stake.toFixed(2), op.payout, op.result,
+                op.pnl.toFixed(2), op.resultingBank.toFixed(2), op.cycleStatus
             ].map(escape).join(';'))
         ].join('\r\n');
 

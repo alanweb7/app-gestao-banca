@@ -7,24 +7,48 @@ import {
     rebuildCyclesFromHistory,
     DEFAULT_STATE
 } from './state.js';
-import { getDerivedMetrics } from './engine.js';
-import { formatBRL, formatSignedBRL } from './format.js';
+import { getDerivedMetrics, validarTravaRisco, localDateKey, localTimestamp } from './engine.js';
+import {
+    MASANIELLO_WINS,
+    MASANIELLO_ATTEMPTS,
+    MAX_CYCLE_LOSSES,
+    MIN_STAKE
+} from './engine.js';
+import { formatBRL, formatSignedBRL, MODE_LABELS } from './format.js';
 import { showToast } from './ui.js';
 import { renderAll, updateStakePreview, getActivePayout } from './render.js';
 
-export async function registerOperation(result) {
-    if (state.cycleLocked) {
-        showToast('Ciclo Travado', 'Inicie um novo ciclo limpo antes de registrar novas operações.', 'warn');
-        return;
-    }
+/** Lê o contexto da operação (ativo / timeframe / setup) dos campos do painel. */
+function readOperationContext() {
+    const val = id => (document.getElementById(id)?.value || '').trim().slice(0, 64);
+    return { asset: val('input-asset'), timeframe: val('input-timeframe'), setup: val('input-setup') };
+}
 
+export async function registerOperation(result) {
     const stakeInput = document.getElementById('input-stake');
-    const stake = Math.max(0.50, parseFloat(stakeInput.value) || 0);
+    const stake = Math.max(MIN_STAKE, parseFloat(stakeInput.value) || 0);
     const payout = getActivePayout();
 
     const metricsBefore = getDerivedMetrics(state, payout);
-    if (stake > metricsBefore.currentBank) {
-        showToast('Saldo Insuficiente', `O valor da entrada (${formatBRL(stake)}) é maior que sua banca atual (${formatBRL(metricsBefore.currentBank)}).`, 'loss');
+
+    // Travas de segurança operacional (ciclo + diário + saldo)
+    const risk = validarTravaRisco({
+        cycleLocked: state.cycleLocked,
+        dailyStopHit: metricsBefore.dailyStopHit,
+        dailyStopCount: metricsBefore.dailyStopCount,
+        dailyStopLimit: metricsBefore.dailyStopLimit,
+        currentBank: metricsBefore.currentBank,
+        stake
+    });
+
+    if (risk.blocked) {
+        if (risk.type === 'saldo') {
+            showToast('Saldo Insuficiente', `O valor da entrada (${formatBRL(stake)}) é maior que sua banca atual (${formatBRL(metricsBefore.currentBank)}).`, 'loss');
+        } else if (risk.type === 'diario') {
+            showToast('Stop Loss Diário Ativo', risk.message, 'loss');
+        } else {
+            showToast('Ciclo Travado', 'Inicie um novo ciclo limpo antes de registrar novas operações.', 'warn');
+        }
         return;
     }
 
@@ -36,17 +60,24 @@ export async function registerOperation(result) {
     const now = new Date();
     const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const cycleNumberAtOp = state.currentCycleNumber;
+    const ctx = readOperationContext();
 
-    // Registra no histórico global (espelhado no SQLite)
+    // Registra no histórico global (espelhado no SQLite) com campos de auditoria
     state.history.push({
         id: nextHistoryId(),
         cycle: cycleNumberAtOp,
         time: timeStr,
+        timestamp: localTimestamp(now), // auditoria + Stop Loss Diário
         stake,
         payout,
         result,
         pnl,
-        resultingBank: newBank
+        resultingBank: newBank,
+        asset: ctx.asset,               // ativo
+        timeframe: ctx.timeframe,       // timeframe
+        setup: ctx.setup,               // setup/sinal
+        mode: state.projectionMode,     // modoGestao
+        cycleStatus: ''                 // statusCiclo (preenchido abaixo)
     });
 
     // Registra no ciclo atual
@@ -59,20 +90,26 @@ export async function registerOperation(result) {
     const cycleLosses = state.cycleEvents.filter(e => e.result === 'LOSS').length;
     const cycleNetPnL = state.cycleEvents.reduce((acc, e) => acc + e.pnl, 0);
 
-    if (cycleWins >= 2) {
+    let cycleStatus = `Aberto (${cycleWins}W/${cycleLosses}L)`;
+
+    if (cycleWins >= MASANIELLO_WINS) {
+        cycleStatus = `Fechado (${cycleWins}W)`;
         showToast(
             `Ciclo #${cycleNumberAtOp} Concluído com Lucro!`,
-            `Você atingiu 2 vitórias no ciclo (${formatSignedBRL(cycleNetPnL)}). Iniciando Ciclo #${cycleNumberAtOp + 1} automaticamente.`,
+            `Você atingiu ${MASANIELLO_WINS} vitórias no ciclo (${formatSignedBRL(cycleNetPnL)}). Iniciando Ciclo #${cycleNumberAtOp + 1} automaticamente.`,
             'win'
         );
         state.currentCycleNumber += 1;
         state.cycleEvents = [];
         state.cycleLocked = false;
-    } else if (cycleLosses >= 3 || state.cycleEvents.length >= 5) {
+    } else if (cycleLosses >= MAX_CYCLE_LOSSES || state.cycleEvents.length >= MASANIELLO_ATTEMPTS) {
         state.cycleLocked = true;
+        cycleStatus = cycleLosses >= MAX_CYCLE_LOSSES
+            ? `Travado (${cycleLosses}L)`
+            : `Esgotado (${state.cycleEvents.length}T)`;
         showToast(
             `Trava de Segurança — Ciclo #${cycleNumberAtOp}`,
-            `Limite de 3 perdas atingido (${formatSignedBRL(cycleNetPnL)}). Faça uma pausa antes de abrir o Ciclo #${cycleNumberAtOp + 1}.`,
+            `Limite de ${MAX_CYCLE_LOSSES} perdas atingido (${formatSignedBRL(cycleNetPnL)}). Faça uma pausa antes de abrir o Ciclo #${cycleNumberAtOp + 1}.`,
             'loss'
         );
     } else if (result === 'WIN') {
@@ -80,6 +117,8 @@ export async function registerOperation(result) {
     } else {
         showToast('LOSS Registrado', `Perda de ${formatBRL(stake)} • Entrada ajustada pelo Masaniello para recuperar no ciclo.`, 'loss');
     }
+
+    state.history[state.history.length - 1].cycleStatus = cycleStatus;
 
     await saveState();
     renderAll(true);
@@ -96,6 +135,22 @@ export async function startNextCycle(notify = false) {
     if (notify) {
         showToast(`Ciclo #${state.currentCycleNumber} Iniciado`, `Novo bloco limpo com capital de ${formatBRL(state.cycleCapital)}.`, 'info');
     }
+}
+
+/**
+ * Liberação explícita do Stop Loss Diário (confirmação do operador).
+ * Reinicia a contagem de perdas consecutivas a partir do fim do histórico.
+ */
+export async function acknowledgeDailyStop() {
+    state.dailyStopDate = localDateKey();
+    state.dailyStopBase = state.history.length;
+    await saveState();
+    renderAll(true);
+    showToast(
+        'Stop Loss Diário Confirmado',
+        `Sequência de perdas reiniciada. Considere encerrar a sessão: o stop diário existe para proteger a banca.`,
+        'warn'
+    );
 }
 
 export async function undoLastOperation() {
@@ -116,7 +171,8 @@ export async function resetSession() {
         targetBank: state.targetBank,
         defaultPayout: state.defaultPayout,
         cycleCapital: state.cycleCapital,
-        projectionMode: state.projectionMode
+        projectionMode: state.projectionMode,
+        dailyStopLimit: state.dailyStopLimit
     };
 
     replaceState({

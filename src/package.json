@@ -1,0 +1,5 @@
+{
+  "type": "module",
+  "private": true,
+  "description": "Marca src/ como ESM para o Node (testes) — o Vite já trata os módulos como ESM."
+}

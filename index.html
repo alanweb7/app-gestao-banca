@@ -104,6 +104,12 @@
                         <input type="number" step="0.1" min="1" max="100" id="cfg-default-payout" required
                             class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
                     </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1.5">Stop Loss Diário (perdas seguidas)</label>
+                        <input type="number" step="1" min="1" max="10" id="cfg-daily-stop" required
+                            title="Perdas consecutivas no mesmo dia que bloqueiam novas entradas até confirmação explícita."
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+                    </div>
                 </div>
 
                 <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-400 space-y-1">
@@ -435,6 +441,31 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Contexto auditável: ativo, timeframe e setup do sinal -->
+                        <div class="grid grid-cols-3 gap-3">
+                            <div>
+                                <label for="input-asset" class="block text-[11px] font-medium text-slate-400 mb-1">
+                                    Ativo
+                                </label>
+                                <input type="text" id="input-asset" maxlength="32" placeholder="WIN / WDO / PETR4"
+                                    class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2 text-sm font-mono text-slate-100 uppercase focus:outline-none transition-colors">
+                            </div>
+                            <div>
+                                <label for="input-timeframe" class="block text-[11px] font-medium text-slate-400 mb-1">
+                                    Timeframe
+                                </label>
+                                <input type="text" id="input-timeframe" maxlength="16" placeholder="M1 / M5"
+                                    class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2 text-sm font-mono text-slate-100 uppercase focus:outline-none transition-colors">
+                            </div>
+                            <div>
+                                <label for="input-setup" class="block text-[11px] font-medium text-slate-400 mb-1">
+                                    Setup
+                                </label>
+                                <input type="text" id="input-setup" maxlength="64" placeholder="Ex.: rompimento + reteste"
+                                    class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none transition-colors">
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -582,6 +613,8 @@
                             <th class="py-3.5 px-4">Resultado</th>
                             <th class="py-3.5 px-4">Lucro / Prejuízo</th>
                             <th class="py-3.5 px-4 text-right">Banca Resultante</th>
+                            <th class="py-3.5 px-4">Contexto (Ativo · TF · Setup · Modo)</th>
+                            <th class="py-3.5 px-4">Status Ciclo</th>
                         </tr>
                     </thead>
                     <tbody id="history-table-body" class="divide-y divide-slate-800/60 text-sm">

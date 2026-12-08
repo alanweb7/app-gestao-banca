@@ -1,6 +1,7 @@
 // Estado global da sessão + persistência no banco local (SQLite via API)
 import { api } from './api.js';
 import { showToast } from './ui.js';
+import { MASANIELLO_WINS, MASANIELLO_ATTEMPTS, MAX_CYCLE_LOSSES } from './engine.js';
 
 export const DEFAULT_STATE = {
     initialBank: 255.00,
@@ -12,7 +13,11 @@ export const DEFAULT_STATE = {
     cycleEvents: [], // { result, stake, pnl, payout }
     cycleLocked: false,
     history: [],     // operações completas (espelhadas em operations do SQLite)
-    manualStakeOverride: null
+    manualStakeOverride: null,
+    // Stop Loss Diário (trava por perdas consecutivas no dia)
+    dailyStopLimit: 3,      // perdas seguidas que bloqueiam novas entradas
+    dailyStopDate: null,    // 'YYYY-MM-DD' do último bloqueio confirmado
+    dailyStopBase: 0        // índice do histórico a partir do qual contar (liberação)
 };
 
 /** Estado corrente (binding ao vivo do ESM: todos os módulos enxergam reatribuições). */
@@ -45,6 +50,9 @@ export async function loadState() {
     // Normalizações vindas do banco
     state.cycleLocked = state.cycleLocked === true || state.cycleLocked === 1;
     state.currentCycleNumber = Math.max(1, Number(state.currentCycleNumber) || 1);
+    state.dailyStopLimit = Math.max(1, Number(state.dailyStopLimit) || DEFAULT_STATE.dailyStopLimit);
+    state.dailyStopDate = typeof state.dailyStopDate === 'string' && state.dailyStopDate ? state.dailyStopDate : null;
+    state.dailyStopBase = Math.max(0, Number(state.dailyStopBase) || 0);
     state.cycleEvents = [];
 
     dbMeta = data.meta || null;
@@ -62,7 +70,10 @@ export function serializeSettings() {
         projectionMode: state.projectionMode,
         currentCycleNumber: state.currentCycleNumber,
         cycleLocked: state.cycleLocked ? 1 : 0,
-        manualStakeOverride: state.manualStakeOverride
+        manualStakeOverride: state.manualStakeOverride,
+        dailyStopLimit: state.dailyStopLimit,
+        dailyStopDate: state.dailyStopDate,
+        dailyStopBase: state.dailyStopBase
     };
 }
 
@@ -136,11 +147,11 @@ export function rebuildCyclesFromHistory() {
         const w = events.filter(e => e.result === 'WIN').length;
         const l = events.filter(e => e.result === 'LOSS').length;
 
-        if (w >= 2) {
+        if (w >= MASANIELLO_WINS) {
             cycleNum += 1;
             events = [];
             locked = false;
-        } else if (l >= 3 || events.length >= 5) {
+        } else if (l >= MAX_CYCLE_LOSSES || events.length >= MASANIELLO_ATTEMPTS) {
             locked = true;
         }
     }

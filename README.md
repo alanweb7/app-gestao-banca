@@ -30,8 +30,10 @@ Outros comandos:
 npm run server     # só a API/SQLite (porta 3180)
 npm run build      # gera o build em dist/
 npm start          # modo produção local: serve dist/ + API em http://localhost:3180
+npm test           # testes unitários do motor (node --test, sem dependências)
 npm run preview    # serve o build via Vite (porta 4173) com proxy para a API
 npm run db:info    # destino, motor, nº de operações e P&L do banco
+npm run db:push    # envia o banco local para uma API remota (ex.: Vercel)
 ```
 
 > Portas configuráveis: `PORT=3190 npm run server` (o proxy do Vite usa a mesma variável).
@@ -109,15 +111,34 @@ pré-compilado). Se faltar, a API avisa como resolver.
 │   └── db-info.js              # npm run db:info
 ├── scripts/push-to-cloud.js    # npm run db:push (local → API remota)
 ├── data/masaniello.db          # banco local (criado no 1º uso)
+├── tests/engine.test.mjs      # testes do motor (npm test)
+├── AUDITORIA.md                # relatório de auditoria das fórmulas (Entregável 1)
 └── dist/                       # build de produção
 ```
+
+## Motor de risco (resumo)
+
+* **Modo A — Masaniello 2 de 5** (padrão): matriz de estado restante (tentativas, vitórias faltantes,
+  saldo do bloco, payout) → entrada = `C · (1 − M[n][k]/M[n−1][k])`; trava de **3 perdas** encerra o ciclo
+  preservando a sobra do bloco e exige **“Novo Ciclo Limpo”**.
+* **Modo B — Soros Nível 1**: base **2,75%** da banca → após 1º WIN `base·(1+payout)` → 2º WIN fecha e reseta.
+* **Modo C — Proporcional**: `banca · 2,85%` (2,75%–3%), sem multiplicar após LOSS.
+* **Escalonamento de fases** (255 → 320 → 410 → 500 ⇒ capitais 25/32/40, risco ≤ 10% da banca):
+  subida **sugerida** pelo botão, **rebaixamento automático** em caso de drawdown.
+* **Stop Loss Diário**: `N` perdas consecutivas no dia (padrão 3, configurável) bloqueiam novas entradas
+  até **confirmação explícita**.
+* Sem Martingale/2x em nenhum ponto; a recuperação exata `(perda + alvo)/Payout` está disponível em
+  `calcularEntradaRecuperacao()`.
+
+Detalhes, divergências e a lista de testes: **[AUDITORIA.md](./AUDITORIA.md)**.
 
 ## Banco de dados
 
 * `settings` — linha única: banca inicial, meta, payout, capital do ciclo, modo de projeção,
-  ciclo atual e trava.
-* `operations` — uma linha por operação (id, ciclo, horário, entrada, payout, resultado, P&L,
-  banca resultante).
+  ciclo atual, trava e **stop diário** (limite, data e base da contagem).
+* `operations` — uma linha por operação: id, ciclo, **timestamp**, horário, **ativo, timeframe, setup,
+  modoGestao**, entrada, payout, resultado, P&L, banca resultante e **status do ciclo**
+  (colunas novas entram por migração automática em bancos antigos).
 * Gravação **transacional**: o painel envia o estado completo e o servidor faz *upsert* + remoção do
   que não existe mais (assim “Desfazer” e “Resetar” refletem no banco, local ou na nuvem).
 * Local: `journal_mode = WAL`.

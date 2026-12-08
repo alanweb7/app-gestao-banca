@@ -10,7 +10,8 @@ import {
     resetSession,
     applyPhaseCapital,
     syncToProjection,
-    setProjectionMode
+    setProjectionMode,
+    acknowledgeDailyStop
 } from './actions.js';
 
 const $ = (id) => document.getElementById(id);
@@ -42,8 +43,12 @@ function bindStaticEvents() {
         renderAll(state.manualStakeOverride === null);
     });
 
-    // ---- Ciclo / desfazer ----
-    $('btn-start-fresh-cycle').addEventListener('click', () => startNextCycle(true));
+    // ---- Ciclo / desfazer / stop diário ----
+    $('btn-start-fresh-cycle').addEventListener('click', (e) => {
+        const mode = e.currentTarget.dataset.lockMode || 'ciclo';
+        if (mode === 'diario') acknowledgeDailyStop();
+        else startNextCycle(true);
+    });
     $('btn-undo').addEventListener('click', undoLastOperation);
 
     // ---- Modal de reset ----
@@ -76,6 +81,7 @@ function bindStaticEvents() {
         $('cfg-target-bank').value = state.targetBank;
         $('cfg-cycle-capital').value = state.cycleCapital;
         $('cfg-default-payout').value = state.defaultPayout;
+        $('cfg-daily-stop').value = state.dailyStopLimit || DEFAULT_STATE.dailyStopLimit;
         settingsModal.classList.remove('hidden');
         settingsModal.classList.add('flex');
     });
@@ -90,6 +96,7 @@ function bindStaticEvents() {
         state.targetBank = Math.max(state.initialBank + 1, parseFloat($('cfg-target-bank').value) || 500);
         state.cycleCapital = Math.max(1, parseFloat($('cfg-cycle-capital').value) || 25);
         state.defaultPayout = Math.max(1, Math.min(100, parseFloat($('cfg-default-payout').value) || 85));
+        state.dailyStopLimit = Math.max(1, Math.min(10, Math.trunc(parseFloat($('cfg-daily-stop').value) || DEFAULT_STATE.dailyStopLimit)));
 
         $('input-payout').value = state.defaultPayout;
         state.manualStakeOverride = null;
@@ -125,6 +132,8 @@ function bindDynamicEvents() {
 
         if (action === 'new-cycle') {
             startNextCycle(true);
+        } else if (action === 'ack-daily-stop') {
+            acknowledgeDailyStop();
         } else if (action === 'apply-phase-cap') {
             const cap = parseFloat(el.getAttribute('data-cap'));
             if (Number.isFinite(cap)) applyPhaseCapital(cap);

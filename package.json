@@ -12,6 +12,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server/index.js",
+    "test": "node --test tests/",
     "db:info": "node server/db-info.js",
     "db:push": "node scripts/push-to-cloud.js"
   },

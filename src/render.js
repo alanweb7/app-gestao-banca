@@ -1,7 +1,7 @@
 // Renderização da interface, gráfico e componentes visuais
 import { state, saveState } from './state.js';
-import { getDerivedMetrics } from './engine.js';
-import { formatBRL, formatSignedBRL } from './format.js';
+import { getDerivedMetrics, verificarEscalonamentoFase, MAX_CYCLE_LOSSES, SOROS_BASE_PCT, PROPORTIONAL_PCT } from './engine.js';
+import { formatBRL, formatSignedBRL, formatOpContext } from './format.js';
 import { showToast, refreshIcons, refreshDbBadge } from './ui.js';
 
 let bankChartInstance = null;
@@ -12,10 +12,49 @@ export function getActivePayout() {
 }
 
 // ---------------------------------------------------------------------------
+// Controlador automático de degraus (escalonamento por fase + drawdown)
+// ---------------------------------------------------------------------------
+
+/**
+ * Regra da especificação:
+ *  • subida de fase  -> sugerida (pílula "Escalonar") enquanto o ciclo estiver vazio;
+ *  • rebaixamento    -> AUTOMÁTICO quando a banca recua abaixo do piso da fase atual
+ *                        (proteção de drawdown), sem dobrar o capital do bloco.
+ */
+export function autoEscalatePhase() {
+    const totalPnL = state.history.reduce((acc, op) => acc + (Number(op.pnl) || 0), 0);
+    const currentBank = Math.round((state.initialBank + totalPnL) * 100) / 100;
+
+    const rec = verificarEscalonamentoFase(currentBank, {
+        initialBank: state.initialBank,
+        targetBank: state.targetBank,
+        cycleCapital: state.cycleCapital,
+        defaultPayout: state.defaultPayout
+    });
+
+    // Só o rebaixamento é aplicado automaticamente (proteção de drawdown)
+    if (!rec.shouldApply || rec.direction !== 'down') return rec;
+
+    const previous = state.cycleCapital;
+    state.cycleCapital = rec.recommendedCap;
+    state.manualStakeOverride = null;
+    saveState();
+    showToast(
+        'Proteção de Drawdown',
+        `Banca abaixo do piso da ${rec.phaseName.split(' •')[0]}: capital do ciclo rebaixado automaticamente de ${formatBRL(previous)} para ${formatBRL(rec.recommendedCap)} (risco ≤ 10% da banca).`,
+        'warn'
+    );
+    return rec;
+}
+
+// ---------------------------------------------------------------------------
 // Renderização principal
 // ---------------------------------------------------------------------------
 
 export function renderAll(syncStakeWithSuggestion = false) {
+    // 0. Controlador de degraus: proteção de drawdown (rebaixa automática de fase)
+    autoEscalatePhase();
+
     const activePayout = getActivePayout();
     const m = getDerivedMetrics(state, activePayout);
 
@@ -80,10 +119,24 @@ export function renderAll(syncStakeWithSuggestion = false) {
     updateStakePreview(m);
 
     const lockedOverlay = document.getElementById('cycle-locked-overlay');
+    const overlayText = lockedOverlay.querySelector('span');
+    const overlayBtn = document.getElementById('btn-start-fresh-cycle');
     const btnWin = document.getElementById('btn-win');
     const btnLoss = document.getElementById('btn-loss');
+    const riskBlocked = Boolean(m.riskCheck && m.riskCheck.blocked && m.riskCheck.type !== 'saldo');
 
-    if (state.cycleLocked) {
+    if (state.cycleLocked || (m.dailyStopHit && !state.cycleLocked)) {
+        // Texto e ação da trava ativa (ciclo OU stop diário — ambos exigem confirmação)
+        if (state.cycleLocked) {
+            overlayText.textContent = `Trava de ${m.dailyStopLimit} perdas atingida neste ciclo.`;
+            overlayBtn.textContent = 'Novo Ciclo Limpo';
+            overlayBtn.dataset.lockMode = 'ciclo';
+        } else {
+            overlayText.textContent = `Stop Loss Diário: ${m.dailyStopCount} perdas consecutivas hoje (limite ${m.dailyStopLimit}).`;
+            overlayBtn.textContent = 'Confirmar e Continuar';
+            overlayBtn.dataset.lockMode = 'diario';
+        }
+
         lockedOverlay.classList.remove('hidden');
         btnWin.disabled = true;
         btnLoss.disabled = true;
@@ -96,6 +149,9 @@ export function renderAll(syncStakeWithSuggestion = false) {
         btnWin.classList.remove('opacity-40', 'pointer-events-none');
         btnLoss.classList.remove('opacity-40', 'pointer-events-none');
     }
+
+    // Indicador de risco do motor (usado pelo preview)
+    lockedOverlay.dataset.risk = riskBlocked ? (m.riskCheck.type || '') : '';
 
     document.getElementById('btn-undo').disabled = state.history.length === 0;
 
@@ -293,21 +349,24 @@ export function checkEscalationSuggestion(m) {
     const btnText = document.getElementById('escalation-btn-text');
     const btn = document.getElementById('btn-apply-escalation');
 
-    let recommendedCap = null;
-    if (m.currentBank >= 408 && state.cycleCapital < 40) {
-        recommendedCap = 40.00;
-    } else if (m.currentBank >= 320 && state.cycleCapital < 32) {
-        recommendedCap = 32.00;
-    }
+    // Limites de fase derivados do motor (320 / 410 na trajetória 255 → 500)
+    const rec = verificarEscalonamentoFase(m.currentBank, {
+        initialBank: state.initialBank,
+        targetBank: state.targetBank,
+        cycleCapital: state.cycleCapital,
+        defaultPayout: state.defaultPayout
+    });
 
-    if (recommendedCap && state.cycleEvents.length === 0) {
-        btnText.textContent = `Escalonar Ciclo para ${formatBRL(recommendedCap)}`;
+    const canEscalate = rec.direction === 'up' && state.cycleEvents.length === 0;
+
+    if (canEscalate) {
+        btnText.textContent = `Escalonar Ciclo para ${formatBRL(rec.recommendedCap)}`;
         btn.onclick = () => {
-            state.cycleCapital = recommendedCap;
+            state.cycleCapital = rec.recommendedCap;
             state.manualStakeOverride = null;
             saveState();
             renderAll(true);
-            showToast('Ciclo Escalonado!', `Capital do ciclo atualizado para ${formatBRL(recommendedCap)} conforme seu crescimento de banca.`, 'win');
+            showToast('Ciclo Escalonado!', `Capital do ciclo atualizado para ${formatBRL(rec.recommendedCap)} conforme seu crescimento de banca (Fase ${rec.phaseNum}).`, 'win');
         };
         pill.classList.remove('hidden');
     } else {
@@ -349,12 +408,37 @@ export function updateStatusBanner(metrics) {
                     <i data-lucide="shield-alert" class="w-6 h-6"></i>
                 </div>
                 <div>
-                    <h3 class="font-bold text-sm sm:text-base text-rose-300">Trava de Segurança Acionada (3 Perdas no Ciclo #${state.currentCycleNumber})</h3>
+                    <h3 class="font-bold text-sm sm:text-base text-rose-300">Trava de Segurança Acionada (${MAX_CYCLE_LOSSES} Perdas no Ciclo #${state.currentCycleNumber})</h3>
                     <p class="text-xs text-rose-200/85">Prejuízo travado no bloco sem comprometer sua banca principal. <strong>Recomendação:</strong> faça uma pausa de 15 a 30 minutos, mude de par e inicie um novo ciclo limpo sem dobrar a mão.</p>
                 </div>
             </div>
             <button type="button" data-action="new-cycle" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold shadow-lg transition-colors shrink-0">
                 Iniciar Ciclo #${state.currentCycleNumber + 1} Limpo
+            </button>
+        `;
+        banner.classList.remove('hidden');
+        refreshIcons();
+        return;
+    }
+
+    if (metrics.dailyStopHit) {
+        const bankAtStop = formatBRL(metrics.currentBank);
+        const lostPct = state.initialBank > 0
+            ? ((metrics.dailyStopCount * (metrics.suggestedStake || 0)) / state.initialBank) * 100
+            : 0;
+        banner.className = 'rounded-2xl p-4 border bg-amber-500/10 border-amber-500/40 text-amber-100 flex flex-wrap items-center justify-between gap-4';
+        banner.innerHTML = `
+            <div class="flex items-center gap-3">
+                <div class="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 shrink-0">
+                    <i data-lucide="octagon-pause" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-sm sm:text-base text-amber-300">Stop Loss Diário: ${metrics.dailyStopCount} perdas consecutivas (limite ${metrics.dailyStopLimit})</h3>
+                    <p class="text-xs text-amber-200/85">Novas entradas estão <strong>bloqueadas</strong> até você confirmar. Banca em ${bankAtStop} (~${lostPct.toFixed(1)}% arriscado nesta sequência). <strong>Recomendação:</strong> encerre a sessão do dia.</p>
+                </div>
+            </div>
+            <button type="button" data-action="ack-daily-stop" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow-lg transition-colors shrink-0">
+                Confirmar e Reiniciar Sequência
             </button>
         `;
         banner.classList.remove('hidden');
@@ -374,19 +458,49 @@ export function updateStakePreview(metrics = null) {
     const stakeVal = Math.max(0, parseFloat(document.getElementById('input-stake').value) || 0);
     const payoutVal = Math.max(1, parseFloat(document.getElementById('input-payout').value) || state.defaultPayout);
 
+    // --- Simulação instantânea (Se WIN / Se LOSS) ---------------------------
     const estProfit = stakeVal * (payoutVal / 100);
+    const newBankAfterWin = Math.round((m.currentBank + estProfit) * 100) / 100;
+    const goalPctAfterWin = m.currentBank >= state.targetBank
+        ? 100
+        : Math.max(0, Math.min(100, ((newBankAfterWin - state.initialBank) / Math.max(0.01, state.targetBank - state.initialBank)) * 100));
+    const newBankAfterLoss = Math.max(0, Math.round((m.currentBank - stakeVal) * 100) / 100);
+
     document.getElementById('preview-profit').textContent = formatSignedBRL(estProfit);
     document.getElementById('btn-win-sub').textContent = formatSignedBRL(estProfit);
     document.getElementById('btn-loss-sub').textContent = `-${formatBRL(stakeVal)}`;
+
+    // Box WIN: +R$ X (novo saldo / % da meta)
+    const winNet = document.getElementById('proj-win-net');
+    const winBank = document.getElementById('proj-win-bank');
+    if (winNet) winNet.textContent = `${formatSignedBRL(estProfit)} líquido`;
+    if (winBank) winBank.textContent = `Banca: ${formatBRL(newBankAfterWin)} (${goalPctAfterWin.toFixed(1)}% da meta)`;
+
+    // Box LOSS: -R$ Y (banca / próxima entrada sugerida)
+    const lossCycleRem = document.getElementById('proj-loss-cycle-rem');
+    const lossNextStake = document.getElementById('proj-loss-next-stake');
+    if (lossCycleRem) lossCycleRem.textContent = `-${formatBRL(stakeVal)} • Banca: ${formatBRL(newBankAfterLoss)}`;
+    if (lossNextStake) {
+        lossNextStake.textContent = m.nextStakeAfterLoss > 0
+            ? `Próx. tentativa sugerida: ${formatBRL(m.nextStakeAfterLoss)}`
+            : 'Após este LOSS a trava de segurança bloqueia novas entradas';
+    }
 
     const bankPct = m.currentBank > 0 ? (stakeVal / m.currentBank) * 100 : 0;
     document.getElementById('stake-bank-pct').textContent = `${bankPct.toFixed(2)}% da banca`;
 
     const indicator = document.getElementById('stake-mode-indicator').firstElementChild;
     const isSynced = Math.abs(stakeVal - m.suggestedStake) < 0.02;
+    const modeLabels = {
+        masaniello: 'sugestão Masaniello',
+        soros1: `alavancagem Soros (${SOROS_BASE_PCT.toFixed(2)}% base)`,
+        proportional: `mão proporcional (${PROPORTIONAL_PCT.toFixed(2)}%)`
+    };
+    const modeLabel = modeLabels[state.projectionMode] || modeLabels.masaniello;
+
     if (isSynced) {
         indicator.className = 'text-emerald-400 flex items-center gap-1';
-        indicator.innerHTML = `<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Sincronizado com sugestão Masaniello`;
+        indicator.innerHTML = `<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Sincronizado com ${modeLabel}`;
     } else {
         indicator.className = 'text-amber-400 flex items-center gap-1';
         indicator.innerHTML = `<i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Valor manual personalizado`;
@@ -407,7 +521,7 @@ export function renderHistoryTable(m) {
     if (state.history.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="8" class="py-10 px-4 text-center text-slate-500 text-sm">
+                <td colspan="10" class="py-10 px-4 text-center text-slate-500 text-sm">
                     <div class="flex flex-col items-center justify-center gap-2">
                         <i data-lucide="bar-chart-2" class="w-8 h-8 text-slate-700"></i>
                         <p>Nenhuma operação registrada ainda. Clique em <strong>WIN</strong> ou <strong>LOSS</strong> acima para iniciar.</p>
@@ -427,12 +541,18 @@ export function renderHistoryTable(m) {
             ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
             : 'bg-rose-500/15 text-rose-400 border-rose-500/30';
         const pnlClass = isWin ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold';
+        const context = formatOpContext(op);
+        const statusClass = /Travado|Esgotado/.test(op.cycleStatus || '')
+            ? 'text-rose-300'
+            : /Fechado/.test(op.cycleStatus || '')
+                ? 'text-emerald-300'
+                : 'text-slate-400';
 
         return `
             <tr class="hover:bg-slate-800/40 transition-colors">
                 <td class="py-3 px-4 font-mono text-xs text-slate-400">#${op.id}</td>
                 <td class="py-3 px-4 font-mono text-xs text-slate-300">Ciclo #${op.cycle}</td>
-                <td class="py-3 px-4 font-mono text-xs text-slate-400">${op.time}</td>
+                <td class="py-3 px-4 font-mono text-xs text-slate-400" title="${op.timestamp || ''}">${op.time}</td>
                 <td class="py-3 px-4 font-mono text-slate-200">${formatBRL(op.stake)}</td>
                 <td class="py-3 px-4 font-mono text-xs text-slate-400">${op.payout}%</td>
                 <td class="py-3 px-4">
@@ -442,6 +562,8 @@ export function renderHistoryTable(m) {
                 </td>
                 <td class="py-3 px-4 font-mono ${pnlClass}">${formatSignedBRL(op.pnl)}</td>
                 <td class="py-3 px-4 font-mono font-bold text-slate-100 text-right">${formatBRL(op.resultingBank)}</td>
+                <td class="py-3 px-4 text-xs text-slate-400">${context || '—'}</td>
+                <td class="py-3 px-4 text-xs font-mono ${statusClass}">${op.cycleStatus || '—'}</td>
             </tr>
         `;
     }).join('');
